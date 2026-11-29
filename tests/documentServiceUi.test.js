@@ -114,26 +114,92 @@ describe('the review session hook decides what the review address shows', () => 
   })
 })
 
-describe('the session-expired banner (a 401 never discards unsaved work)', () => {
-  test('it is not shown while the session is fine', async () => {
-    const { SessionExpiredBanner } = await load('/src/components/auth/SessionExpiredBanner.jsx')
-    assert.equal(await render(h(SessionExpiredBanner)), '')
+describe('the re-authentication gate (Decision 51: expired authentication hides the document, nothing is discarded)', () => {
+  const expired = (recovery, extra = {}) => auth({ status: 'expired', sessionExpiring: true, error: 'sessionExpired', recovery, ...extra })
+  const reauthPhase = { phase: 'reauth', reason: null, canViewReadOnly: false }
+
+  test('it renders nothing while authentication is fine', async () => {
+    const { ReauthGate } = await load('/src/components/auth/ReauthGate.jsx')
+    assert.equal(await render(h(ReauthGate)), '')
   })
 
-  test('while the session is expiring it explains that nothing was lost and offers an in-place sign-in or an explicit sign-out, in both languages', async () => {
-    const { SessionExpiredBanner } = await load('/src/components/auth/SessionExpiredBanner.jsx')
-    const expiring = auth({ sessionExpiring: true, error: 'sessionExpired' })
-    const ar = await render(h(SessionExpiredBanner), { authValue: expiring })
-    assert.match(ar, /عملك غير المحفوظ ما زال أمامك/)
-    assert.match(ar, /تسجيل الدخول والمتابعة/)
-    assert.match(ar, /الخروج دون حفظ/)
+  test('while expired it explains the hidden document, the memory-only preservation and the reload limit, offers a same-user sign-in and an explicit (confirmed) discard, in both languages', async () => {
+    const { ReauthGate } = await load('/src/components/auth/ReauthGate.jsx')
+    const ar = await render(h(ReauthGate), { authValue: expired(reauthPhase) })
+    assert.match(ar, /انتهت جلستك، وأُخفي محتوى المستند/)
+    assert.match(ar, /ذاكرة هذا التبويب فقط/)
+    assert.match(ar, /فستضيع هذه التعديلات نهائيًا/)
+    assert.match(ar, /تسجيل الدخول واستعادة عملي/)
+    assert.match(ar, /تسجيل الخروج وتجاهل التعديلات/)
     assert.match(ar, /type="password"/)
-    const en = await render(h(SessionExpiredBanner), { language: 'en', authValue: expiring })
-    assert.match(en, /your unsaved work is still here/)
-    assert.match(en, /Sign in and continue/)
-    assert.match(en, /Sign out without saving/)
-    const mismatch = await render(h(SessionExpiredBanner), { language: 'en', authValue: auth({ sessionExpiring: true, error: 'sessionUserMismatch' }) })
+    assert.match(ar, /role="alertdialog"/)
+    const en = await render(h(ReauthGate), { language: 'en', authValue: expired(reauthPhase) })
+    assert.match(en, /the document was hidden/)
+    assert.match(en, /memory of this tab only/)
+    assert.match(en, /lost for good/)
+    assert.match(en, /Sign in and recover my work/)
+    assert.match(en, /Sign out and discard the edits/)
+    const mismatch = await render(h(ReauthGate), { language: 'en', authValue: expired(reauthPhase, { error: 'sessionUserMismatch' }) })
     assert.match(mismatch, /not the credentials of the user who started this work/)
+    const elsewhere = await render(h(ReauthGate), { language: 'en', authValue: expired(reauthPhase, { error: 'loggedOutElsewhere' }) })
+    assert.match(elsewhere, /signed out in another tab/)
+  })
+
+  test('the gate never renders the password field while the account is being re-checked, and says what is being checked', async () => {
+    const { ReauthGate } = await load('/src/components/auth/ReauthGate.jsx')
+    const checking = await render(h(ReauthGate), { authValue: expired({ phase: 'revalidating', reason: null, canViewReadOnly: false }) })
+    assert.doesNotMatch(checking, /type="password"/)
+    assert.match(checking, /جارٍ التحقق قبل استعادة عملك/)
+  })
+
+  test('a failed re-check gives an Arabic reason for each case, keeps the edits, and offers read-only viewing only when it is safe', async () => {
+    const { ReauthGate } = await load('/src/components/auth/ReauthGate.jsx')
+    const expectations = {
+      revisionConflict: [/نسخة أحدث/, true],
+      lockHeld: [/يحرر مستخدم آخر/, true],
+      lockLost: [/انتهى قفل التحرير/, true],
+      permissionsChanged: [/تغيّرت صلاحيات حسابك/, false],
+      accessLost: [/لم يعد هذا المستند متاحًا لك/, false],
+      accountUnavailable: [/لم يعد بإمكان هذا الحساب/, false],
+      network: [/تعذر الوصول إلى الخادم/, false],
+    }
+    for (const [reason, [pattern, readOnly]] of Object.entries(expectations)) {
+      const html = await render(h(ReauthGate), { authValue: expired({ phase: 'blocked', reason, canViewReadOnly: readOnly }) })
+      assert.match(html, pattern, reason)
+      assert.match(html, /ما زالت محفوظة في ذاكرة هذا التبويب/, reason)
+      assert.match(html, /إعادة التحقق/, reason)
+      assert.equal(html.includes('عرض تعديلاتي للقراءة فقط'), readOnly, reason)
+      assert.doesNotMatch(html, /type="password"/, reason)
+    }
+    const unknown = await render(h(ReauthGate), { authValue: expired({ phase: 'blocked', reason: 'somethingNew', canViewReadOnly: false }) })
+    assert.match(unknown, /خطأ غير متوقع/)
+  })
+})
+
+describe('the read-only recovery banner of the review page (Decision 51: preserved edits that could not be revalidated)', () => {
+  test('it renders nothing while access is fine and after an explicit discard', async () => {
+    const { AccessRecoveryBanner } = await load('/src/components/review/AccessRecoveryBanner.jsx')
+    assert.equal(await render(h(AccessRecoveryBanner, { access: { status: 'ok', reason: null }, onRecheck() {}, onDiscard() {} })), '')
+    assert.equal(await render(h(AccessRecoveryBanner, { access: { status: 'suspended', reason: null }, onRecheck() {}, onDiscard() {} })), '')
+    assert.equal(await render(h(AccessRecoveryBanner, { access: { status: 'blocked', reason: 'discarded' }, onRecheck() {}, onDiscard() {} })), '')
+  })
+
+  test('blocked: it says why in Arabic and English, that nothing is saved or overwritten, and offers a new check and a (confirmed) discard', async () => {
+    const { AccessRecoveryBanner } = await load('/src/components/review/AccessRecoveryBanner.jsx')
+    const access = { status: 'blocked', reason: 'revisionConflict' }
+    const ar = await render(h(AccessRecoveryBanner, { access, onRecheck() {}, onDiscard() {} }))
+    assert.match(ar, /معروضة للقراءة فقط/)
+    assert.match(ar, /نسخة أحدث/)
+    assert.match(ar, /لن تُرسل إلى الخادم/)
+    assert.match(ar, /إعادة التحقق/)
+    assert.match(ar, /تجاهل تعديلاتي وتحميل نسخة الخادم/)
+    assert.match(ar, /data-access-reason="revisionConflict"/)
+    const en = await render(h(AccessRecoveryBanner, { access: { status: 'blocked', reason: 'lockHeld' }, onRecheck() {}, onDiscard() {} }), { language: 'en' })
+    assert.match(en, /shown read-only/)
+    assert.match(en, /Another user is editing/)
+    assert.match(en, /Discard my edits and load the server version/)
+    const unknown = await render(h(AccessRecoveryBanner, { access: { status: 'blocked', reason: 'somethingNew' }, onRecheck() {}, onDiscard() {} }))
+    assert.match(unknown, /خطأ غير متوقع/)
   })
 })
 

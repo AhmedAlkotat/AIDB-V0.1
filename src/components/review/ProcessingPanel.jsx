@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { getPageUiStatus, PAGE_UI_STATUS } from '../../domain/document/pageStatus.js'
 import { useTranslation } from '../../hooks/useTranslation.js'
+import { mockKey } from '../../i18n/modeKey.js'
 import { Alert } from '../common/Alert.jsx'
 import { Icon } from '../common/Icon.jsx'
 import { runAcceptCandidate } from './acceptFlow.js'
@@ -58,7 +59,7 @@ export function ProcessingPanel({ page, isMock, isApproved, notice, candidate, o
     body = (
       <p className="processing__running" role="status">
         <span className="spinner" aria-hidden="true" />
-        {t('review.processing.running')}
+        {t(mockKey('review.processing.running', isMock))}
       </p>
     )
   } else if (status === PAGE_UI_STATUS.failed) {
@@ -70,7 +71,7 @@ export function ProcessingPanel({ page, isMock, isApproved, notice, candidate, o
         {canStart && (
           <button type="button" className="button button--secondary button--sm" onClick={onProcess}>
             <Icon name="refresh" size={16} />
-            {t('review.processing.retry')}
+            {t(mockKey('review.processing.retry', isMock))}
           </button>
         )}
       </Alert>
@@ -82,7 +83,7 @@ export function ProcessingPanel({ page, isMock, isApproved, notice, candidate, o
         {canStart && (
           <button type="button" className="button button--secondary button--sm" onClick={onProcess}>
             <Icon name="refresh" size={16} />
-            {t('review.processing.reprocess')}
+            {t(mockKey('review.processing.reprocess', isMock))}
           </button>
         )}
       </Alert>
@@ -94,7 +95,7 @@ export function ProcessingPanel({ page, isMock, isApproved, notice, candidate, o
         {canStart && (
           <button type="button" className="button button--secondary button--sm" onClick={onProcess}>
             <Icon name="sparkles" size={16} />
-            {t('review.processing.start')}
+            {t(mockKey('review.processing.start', isMock))}
           </button>
         )}
       </div>
@@ -103,7 +104,7 @@ export function ProcessingPanel({ page, isMock, isApproved, notice, candidate, o
     body = (
       <button type="button" className="button button--secondary button--sm" onClick={onProcess}>
         <Icon name="refresh" size={16} />
-        {t('review.processing.reprocess')}
+        {t(mockKey('review.processing.reprocess', isMock))}
       </button>
     )
   }
@@ -113,17 +114,23 @@ export function ProcessingPanel({ page, isMock, isApproved, notice, candidate, o
       {mockNote}
       {body}
       {notice && (
-        <Alert tone="warning" title={t('review.processing.reprocessFailedTitle')} onDismiss={onDismissNotice} dismissLabel={t('review.errors.dismiss')}>
-          {notice.errorCode === 'INVALID_EXTRACTION_RESULT'
-            ? t('review.processing.invalidResultNotice')
-            : t('review.processing.reprocessFailedText')}
+        <Alert tone="warning" title={t(notice.code === 'reprocessInterrupted' ? 'review.processing.interruptedTitle' : notice.code === 'reprocessWaitTimedOut' ? 'review.processing.waitTimedOutTitle' : notice.code === 'reprocessConnectionLost' ? 'review.processing.connectionLostTitle' : 'review.processing.reprocessFailedTitle')} onDismiss={onDismissNotice} dismissLabel={t('review.errors.dismiss')}>
+          {notice.code === 'reprocessInterrupted'
+            ? t('review.processing.interruptedText')
+            : notice.code === 'reprocessWaitTimedOut'
+              ? t('review.processing.waitTimedOutText')
+              : notice.code === 'reprocessConnectionLost'
+              ? t('review.processing.connectionLostText')
+              : notice.errorCode === 'INVALID_EXTRACTION_RESULT'
+              ? t('review.processing.invalidResultNotice')
+              : t('review.processing.reprocessFailedText')}
         </Alert>
       )}
 
       {candidate && (
         <section className="comparison card" aria-label={t('review.processing.comparison.title')}>
           <h3>{t('review.processing.comparison.title')}</h3>
-          <p>{t('review.processing.comparison.intro', { attempt: formatNumber(candidate.attempt) })}</p>
+          <p>{t(mockKey('review.processing.comparison.intro', isMock), { attempt: formatNumber(candidate.attempt) })}</p>
           <div className="comparison__columns">
             <ElementColumn title={t('review.processing.comparison.current')} elements={page.elements} otherElements={candidate.elements} />
             <ElementColumn title={t('review.processing.comparison.new', { attempt: formatNumber(candidate.attempt) })} elements={candidate.elements} otherElements={page.elements} />

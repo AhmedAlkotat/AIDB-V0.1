@@ -5,7 +5,7 @@ import { Alert } from '../components/common/Alert.jsx'
 import { BrandLogo } from '../components/layout/BrandLogo.jsx'
 import { LanguageSwitcher } from '../components/layout/LanguageSwitcher.jsx'
 import { AUTH_ERROR } from '../services/authErrors.js'
-import { SESSION_EXPIRED } from '../state/auth/authStore.js'
+import { LOGGED_OUT_ELSEWHERE, SESSION_EXPIRED } from '../state/auth/authStore.js'
 import { useAuth } from '../hooks/useAuth.js'
 import { useTranslation } from '../hooks/useTranslation.js'
 import { ROUTES } from '../routes/paths.js'
@@ -71,7 +71,7 @@ export default function LoginPage() {
           <p className="auth-card__subtitle">{t('auth.login.subtitle')}</p>
 
           {error && (
-            <Alert tone={error === SESSION_EXPIRED ? 'warning' : 'error'}>{t(`auth.errors.${error}`)}</Alert>
+            <Alert tone={error === SESSION_EXPIRED || error === LOGGED_OUT_ELSEWHERE ? 'warning' : 'error'}>{t(`auth.errors.${error}`)}</Alert>
           )}
 
           <form className="auth-form" onSubmit={handleSubmit} noValidate>

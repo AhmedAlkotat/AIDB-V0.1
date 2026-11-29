@@ -436,8 +436,8 @@ describe('approval panel', () => {
     assert.match(html, /اعتماد المستند بالكامل/)
   })
 
-  test('an eligible document can be approved; the panel says approval is simulated here and that saving is not approval', async () => {
-    const html = await panel({ eligible: true })
+  test('an eligible document can be approved; in Mock mode the panel says approval is simulated and that saving is not approval', async () => {
+    const html = await panel({ eligible: true }, { isMock: true })
     assert.doesNotMatch(approveButton(html), /disabled/)
     assert.match(html, /محاكاة/)
     assert.match(html, /الحفظ ليس اعتمادًا/)

@@ -104,8 +104,8 @@ export function ExportDialog({ item, onClose, service = exportService }) {
           {done?.original && <Alert tone="success">{t('export.originalDone', { name: done.fileName })}</Alert>}
           {done && !done.original && done.blob && (
             <Alert tone="success" title={t('export.doneTitle')}>
-              {t('export.doneReal', { name: done.fileName, pages: formatNumber(done.pageCount) })}
-              {state.format === EXPORT_FORMAT.json && <span> {t('export.jsonNote')}</span>}
+              {Number.isInteger(done.pageCount) ? t('export.doneReal', { name: done.fileName, pages: formatNumber(done.pageCount) }) : t('export.doneRealNoCount', { name: done.fileName })}
+              {state.format === EXPORT_FORMAT.json && done.simulated && <span> {t('export.jsonNote')}</span>}
             </Alert>
           )}
           {done && !done.original && !done.blob && (

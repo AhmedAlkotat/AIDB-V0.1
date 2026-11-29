@@ -264,20 +264,22 @@ describe('unsaved work and the session (a 401 never throws work away)', () => {
     assert.equal(logouts(), 1)
   })
 
-  test('with unsaved work the session is only marked "expiring": the user stays, nothing is dropped', async () => {
+  test('Decision 51: with unsaved work authentication is EXPIRED at once; only the identity is kept, nothing is dropped', async () => {
     const { store, logouts } = storeWith()
     await store.initialize()
     const remove = registerUnsavedWorkSource(() => true)
     store.expireSession()
     store.expireSession() // repeated 401s change nothing more
-    assert.equal(store.getState().status, AUTH_STATUS.authenticated)
-    assert.deepEqual(store.getState().user, USER)
+    assert.equal(store.getState().status, AUTH_STATUS.expired)
+    assert.deepEqual(store.getState().user, USER) // who owns the preserved work
     assert.equal(store.getState().sessionExpiring, true)
-    assert.equal(logouts(), 0)
+    assert.equal(store.getState().recovery.phase, 'reauth')
+    assert.equal(store.getState().error, SESSION_EXPIRED)
+    assert.equal(logouts(), 0) // the user did not choose to leave
     remove()
   })
 
-  test('the same user signs in again in place; the work stays and the session is valid again', async () => {
+  test('the same user signs in again; after the re-check the work is back and the session is valid again', async () => {
     const { store } = storeWith()
     await store.initialize()
     const remove = registerUnsavedWorkSource(() => true)
@@ -305,7 +307,7 @@ describe('unsaved work and the session (a 401 never throws work away)', () => {
     next = new AuthError(AUTH_ERROR.invalidCredentials)
     assert.equal(await store.reauthenticate({ identifier: 'ali', password: 'wrong' }), false)
     assert.equal(store.getState().error, AUTH_ERROR.invalidCredentials)
-    assert.equal(store.getState().status, AUTH_STATUS.authenticated)
+    assert.equal(store.getState().status, AUTH_STATUS.expired) // still expired: nothing was restored
     assert.equal(await store.reauthenticate({ identifier: '', password: '' }), false)
     assert.equal(store.getState().error, AUTH_ERROR.missingFields)
     remove()

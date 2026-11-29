@@ -4,7 +4,7 @@ import { documentService } from '../services/documentService.js'
 import { documentWorkflowService } from '../services/documentWorkflowService.js'
 import { editLockService } from '../services/editLockService.js'
 import { SYSTEM_ERROR } from '../services/systemErrors.js'
-import { registerUnsavedWorkSource } from '../state/auth/unsavedWork.js'
+import { registerSessionUnsavedWork } from '../state/auth/unsavedWork.js'
 import { createReviewSession, SessionLoadError } from '../state/documentSession/reviewSession.js'
 import { useCurrentUser } from './useCurrentUser.js'
 
@@ -25,6 +25,9 @@ function sessionFromRecord(record, { user, service }) {
       role: user.role,
       userId: user.id,
       lockService: editLockService,
+      // Decision 51: after an expired authentication the document is read again (its summary, which never moves the revision the
+      // session saves on) to check access and revision before the preserved edits may be saved.
+      accessCheck: ({ signal } = {}) => service.getSummary(record.id, { signal }),
       autoProcess: record.autoProcessOnOpen === true,
     })
     return { status: 'ready', session, record }
@@ -57,8 +60,12 @@ export function useReviewSession(documentId, { service = documentService } = {})
   useEffect(() => {
     if (loaded.status !== 'loading') return undefined
     const controller = new AbortController()
-    service.getDocument(documentId, { signal: controller.signal }).then(
-      (record) => !controller.signal.aborted && setLoaded(sessionFromRecord(record, { user, service })),
+    // An adapter whose queue lives on a server must know which pages are still being processed BEFORE the session is built
+    // (the session must not mistake them for interrupted ones): `prepare` is an optional asynchronous read of that. A failure
+    // of it is not fatal (the session then treats the pages as it did before).
+    const prepare = documentWorkflowService.pageProcessing.prepare?.(documentId, { signal: controller.signal })?.catch(() => {})
+    Promise.all([service.getDocument(documentId, { signal: controller.signal }), prepare]).then(
+      ([record]) => !controller.signal.aborted && setLoaded(sessionFromRecord(record, { user, service })),
       (error) => !controller.signal.aborted && error?.name !== 'AbortError' && setLoaded(sessionFromFailure(error)),
     )
     return () => controller.abort()
@@ -72,7 +79,7 @@ export function useReviewSession(documentId, { service = documentService } = {})
   useEffect(() => {
     if (loaded.status !== 'ready') return undefined
     loaded.session.open()
-    const unregister = registerUnsavedWorkSource(() => loaded.session.getEffectiveSaveStatus() !== 'saved')
+    const unregister = registerSessionUnsavedWork(loaded.session)
     return () => {
       unregister()
       loaded.session.close()

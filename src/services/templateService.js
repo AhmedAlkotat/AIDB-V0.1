@@ -9,10 +9,12 @@
 // LISTS what the system recognises; nothing here is a management interface (see docs/batch-d-document-management.md,
 // open questions).
 //
-// REPLACEABLE and NOT CONNECTED TO A BACKEND YET: production refuses ("not connected") and invents no template.
-// Development builds list a few illustrative entries (src/dev/mockTemplateService.js) behind `import.meta.env.DEV`.
+// REPLACEABLE. In 'http' mode the service is the HTTP adapter (httpAdminServices.js) over the PROPOSED `GET /templates`
+// (not agreed with the backend); it invents no template and never falls back to a mock. Development builds list a few
+// illustrative entries (src/dev/mockTemplateService.js) behind `import.meta.env.DEV`.
 
 import { createMockTemplateService } from '../dev/mockTemplateService.js'
+import { createHttpTemplateService } from './httpAdminServices.js'
 import { getServiceMode, SERVICE_MODE } from './serviceMode.js'
 import { createNotConnectedService, SYSTEM_ERROR, SystemError } from './systemErrors.js'
 
@@ -22,7 +24,7 @@ export const NOT_CONNECTED_TEMPLATES = createNotConnectedService(['list'])
 
 export function createTemplateService() {
   if (getServiceMode() === SERVICE_MODE.mock && import.meta.env?.DEV) return createMockTemplateService()
-  return NOT_CONNECTED_TEMPLATES
+  return createHttpTemplateService()
 }
 
 export const templateService = createTemplateService()

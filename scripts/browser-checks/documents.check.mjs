@@ -354,14 +354,14 @@ await runChecks('Document management (Batch D)', async ({ browser, check }) => {
     await page.eval(`(() => { const el = document.querySelector('.archive-filters input[type=search]'); el.focus(); el.select() })()`)
     if (value) await page.type(value)
     else await page.key('Backspace', { code: 'Backspace', vk: 8 })
-    await sleep(250)
+    await sleep(700) // the archive query is debounced (300 ms) and answered asynchronously since Wave 2
   }
   await search('second')
   check('searching by name narrows the list', (await count(page, '.queue-item')) === 1)
   await search('لا يوجد شيء كهذا')
   check('no match shows a clear "no results" state with a way to clear the filters', (await exists(page, '.queue-empty')) && (await text(page, '.queue-empty')).includes('لا توجد مستندات تطابق'))
   await page.eval(`document.querySelector('.queue-empty button').click()`)
-  await sleep(200)
+  await sleep(400)
   check('clearing restores the whole list', (await count(page, '.queue-item')) === total)
   const setSelect = (selector, value) => page.eval(`(() => { const s = document.querySelector(${JSON.stringify(selector)}); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(s, ${JSON.stringify(value)}); s.dispatchEvent(new Event('change', { bubbles: true })) })()`)
   const statusSelect = '.archive-filters .form-field:nth-child(3) select'

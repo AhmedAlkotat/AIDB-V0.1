@@ -126,7 +126,7 @@ describe('the draft contract is consistent', () => {
     }
   })
 
-  test('every $ref resolves, and every error status of an operation points at a defined error response', () => {
+  test('every $ref resolves, and every operation has a success response (the error statuses are checked in contractServices.test.js)', () => {
     const defined = definedComponents(yaml)
     const used = new Set([...yaml.matchAll(/\$ref:\s*'#\/components\/(\w+)\/(\w+)'/g)].map((match) => `${match[1]}/${match[2]}`))
     for (const reference of used) assert.ok(defined.has(reference), `dangling $ref ${reference}`)

@@ -27,7 +27,8 @@ const CANDIDATES = [
 
 export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
-export async function launchBrowser({ headless = true } = {}) {
+// `args`: extra Chrome command-line switches (e.g. `--host-resolver-rules=...` to make every host except this machine unresolvable).
+export async function launchBrowser({ headless = true, args: extraArgs = [] } = {}) {
   const executable = CANDIDATES.find((path) => existsSync(path))
   if (!executable) throw new Error('No Chrome/Edge found. Set CHROME_PATH.')
   const profile = mkdtempSync(join(tmpdir(), 'aidp-cdp-'))
@@ -40,6 +41,7 @@ export async function launchBrowser({ headless = true } = {}) {
     '--disable-background-networking',
     '--window-size=1400,900',
     ...(headless ? ['--headless=new'] : []),
+    ...extraArgs,
     'about:blank',
   ]
   const child = spawn(executable, args, { stdio: ['ignore', 'ignore', 'pipe'] })

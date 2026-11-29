@@ -82,7 +82,7 @@ export function createMockProcessingQueue({
     if (!rec) return
     const page = pageOf(rec, pageNumber)
     if (!page) return
-    await store.savePages(documentId, [change(deepClone(page))])
+    await store.writeServerPages(documentId, [change(deepClone(page))]) // the queue plays the SERVER: it may write processing state and original extraction
   }
 
   const setWorkflow = (documentId, patch) => record(documentId) && store.updateMeta(documentId, { workflow: patch })

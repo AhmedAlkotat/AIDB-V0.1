@@ -14,6 +14,6 @@ export function fieldMessage(t, field, code) {
 
 // The text for an error that is not tied to one field.
 export function errorMessage(t, error) {
-  const known = ['forbidden', 'notFound', 'invalidInput', 'notConnected', 'network', 'unknown']
+  const known = ['forbidden', 'notFound', 'invalidInput', 'notConnected', 'unauthenticated', 'network', 'unknown']
   return t(`employees.errors.${known.includes(error?.code) ? error.code : 'unknown'}`)
 }

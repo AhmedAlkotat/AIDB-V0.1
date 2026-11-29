@@ -8,35 +8,24 @@
 //
 // A `user` is { id, displayName, role } with `role` one of USER_ROLES (constants/roles.js).
 //
-// NOT CONNECTED TO A BACKEND YET. The endpoint names, the login identifier (username or
-// email), the JWT storage strategy and the response schemas are not agreed with the
-// backend, so `httpAuthService` below only reports "not connected" and never signs
-// anyone in. Production builds therefore cannot sign in until the real service
-// replaces it; there is no bypass and no built-in credential.
+// In 'http' mode (the production default) the service is the HTTP adapter (httpAuthService.js): it talks to the
+// PROPOSED auth endpoints (docs/api/openapi.draft.yaml; the identifier, the token model and the refresh behaviour are
+// NOT agreed with the Backend yet, docs/api/questions.md Q-A1 ... Q-A8). It never signs anybody in without the server's
+// answer, there is no bypass and no built-in credential, and it never falls back to the mock.
 //
-// Development builds (`npm run dev`) use a mock service instead (src/dev/). The mock is
-// only reachable through the `import.meta.env.DEV` branch of createAuthService, which
-// the bundler removes from production builds.
+// Development builds (`npm run dev`, VITE_API_MODE=mock) use a mock service instead (src/dev/). The mock is only
+// reachable through the `import.meta.env.DEV` branch of createAuthService, which the bundler removes from production
+// builds.
 
 import { createMockAuthService } from '../dev/mockAuthService.js'
+import { createHttpAuthService } from './httpAuthService.js'
 import { getServiceMode, SERVICE_MODE } from './serviceMode.js'
 import { AUTH_ERROR, AuthError } from './authErrors.js'
 
 export { AUTH_ERROR, AuthError }
 
-// Backend not connected: no session exists, and signing in is refused honestly.
-export const httpAuthService = Object.freeze({
-  async restoreSession() {
-    return null
-  },
-  async login() {
-    throw new AuthError(AUTH_ERROR.notConnected, 'Authentication is not connected to a backend yet.')
-  },
-  async logout() {},
-})
-
-// The service used by the app: the mock in development, the real one otherwise.
+// The service used by the app: the mock in development, the HTTP adapter otherwise.
 export function createAuthService() {
   if (getServiceMode() === SERVICE_MODE.mock && import.meta.env?.DEV) return createMockAuthService()
-  return httpAuthService
+  return createHttpAuthService()
 }

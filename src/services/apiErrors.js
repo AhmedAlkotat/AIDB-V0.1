@@ -54,13 +54,14 @@ export function readErrorEnvelope(body) {
 export function domainCodeOf(error) {
   if (!(error instanceof ApiError)) return error?.code && typeof error.code === 'string' ? error.code : SYSTEM_ERROR.unknown
   const envelope = readErrorEnvelope(error.details)
-  if (envelope) return envelope.code
+  // The server's `sessionExpired` and `unauthenticated` are one condition for the interface: the session is over.
+  if (envelope) return envelope.code === 'sessionExpired' ? SYSTEM_ERROR.unauthenticated : envelope.code
   switch (error.code) {
     case API_ERROR.network:
     case API_ERROR.timeout:
       return SYSTEM_ERROR.network
     case API_ERROR.unauthorized:
-      return 'unauthenticated'
+      return SYSTEM_ERROR.unauthenticated
     case API_ERROR.forbidden:
       return SYSTEM_ERROR.forbidden
     case API_ERROR.notFound:

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useAuth } from '../../hooks/useAuth.js'
 import { useTranslation } from '../../hooks/useTranslation.js'
 import { documentService } from '../../services/documentService.js'
 import { editLockService } from '../../services/editLockService.js'
@@ -10,6 +11,7 @@ import { mockProcessingService } from '../../services/mockProcessingService.js'
 // pretend colleague, released, or expired.
 export function MockTools({ pageNumber, documentId }) {
   const { t, formatNumber } = useTranslation()
+  const { expireSession } = useAuth()
   // The simulated server's store (only the development simulation has the failure switch).
   const store = documentService.getSessionStore(documentId)
   const [failSaves, setFailSaves] = useState(store.isSimulatingFailure?.() ?? false)
@@ -33,6 +35,9 @@ export function MockTools({ pageNumber, documentId }) {
         </label>
         <button type="button" className="button button--secondary button--sm" onClick={() => mockProcessingService.forceFailure(pageNumber, 1)}>
           {t('review.mockTools.failNext', { page: formatNumber(pageNumber) })}
+        </button>
+        <button type="button" className="button button--secondary button--sm" data-dev="expire-session" onClick={() => expireSession?.()}>
+          {t('review.mockTools.expireSession')}
         </button>
         {lockDev && (
           <>

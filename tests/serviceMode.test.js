@@ -3,8 +3,8 @@
 
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
-import { createApprovalService, NOT_CONNECTED_APPROVAL } from '../src/services/approvalService.js'
-import { createAuthService, httpAuthService } from '../src/services/authService.js'
+import { createApprovalService } from '../src/services/approvalService.js'
+import { createAuthService } from '../src/services/authService.js'
 import { createDocumentService } from '../src/services/documentService.js'
 import {
   checkServiceConfig,
@@ -78,8 +78,12 @@ describe('service mode configuration', () => {
   })
 
   test('without Vite (Node, like a production build) the factories never return a simulation', () => {
-    assert.equal(createAuthService(), httpAuthService)
-    assert.equal(createApprovalService(), NOT_CONNECTED_APPROVAL)
+    // Wave 2: 'http' mode has HTTP adapters for every service; none of them is, or contains, a simulation.
+    for (const service of [createAuthService(), createApprovalService()]) {
+      assert.equal(service.isMock, false)
+      assert.equal(service.dev, undefined)
+    }
+    assert.equal(createAuthService().devAccounts, undefined)
     const documents = createDocumentService()
     assert.equal(documents.isMock, false)
     assert.equal(documents.peekSummaries, undefined) // an HTTP adapter cannot answer synchronously

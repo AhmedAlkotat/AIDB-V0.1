@@ -1,6 +1,7 @@
 import { useTranslation } from '../../hooks/useTranslation.js'
 import { Alert } from './Alert.jsx'
 import { Icon } from './Icon.jsx'
+import { systemErrorMessage } from './systemErrorMessage.js'
 
 // Shows the loading state or the error (with a retry button) of a useResource result, and the
 // children once the data is ready.

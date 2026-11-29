@@ -66,6 +66,7 @@ export async function readPdfPageCountWith(pdfjs, file, { signal } = {}) {
     // Only metadata is needed: no fonts, images, scripts or XFA forms.
     useWasm: false,
     enableXfa: false,
+    isEvalSupported: false, // L-7: an untrusted PDF is never evaluated as code (see pdfDocumentService.js)
     stopAtErrors: false,
   })
   const cancel = () => loadingTask.destroy()

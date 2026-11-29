@@ -110,6 +110,12 @@ function summarize(record) {
   }
 }
 
+// The stored page with the EDITABLE part of `incoming` applied: its elements and its review. Everything else about the stored page (the server-owned
+// processing state and preserved original extraction) stays as it was (M-2). Only used for the SAME page (same id and number).
+function mergeEditable(stored, incoming) {
+  return { ...stored, review: deepClone(incoming.review ?? stored.review), elements: deepClone(incoming.elements ?? stored.elements) }
+}
+
 function copyOf(record) {
   return { ...record, approval: { ...record.approval }, snapshot: deepClone(record.snapshot), workflow: { ...record.workflow }, attempts: deepClone(record.attempts), resultHistory: deepClone(record.resultHistory), candidates: deepClone(record.candidates), versions: deepClone(record.versions), template: record.template ? { ...record.template } : null }
 }
@@ -234,21 +240,23 @@ export function createMemoryDocumentStore({ now = () => new Date().toISOString()
       notify()
     },
 
-    // Resolves only after the write was applied and acknowledged.
+    // Resolves only after the write was applied and acknowledged. This is the USER's door (M-2): like the real server it takes only the
+    // EDITABLE part of every page (elements and review) and keeps the server-owned state it already holds (processing, originalExtraction).
     async saveDraft(id, snapshot) {
       if (simulateFailure) throw new StorageError(STORAGE_ERROR.unavailable, 'The (simulated) storage is unavailable.')
       const record = records.get(id)
       if (!record) throw new StorageError(STORAGE_ERROR.notFound, `No document with ID "${id}".`)
-      record.snapshot = deepClone(snapshot)
+      const stored = new Map(record.snapshot.pages.map((page) => [page.pageNumber, page]))
+      record.snapshot = { ...deepClone(snapshot), pages: snapshot.pages.map((page) => (stored.get(page.pageNumber)?.id === page.id ? mergeEditable(stored.get(page.pageNumber), page) : deepClone(page))) }
       record.updatedAt = now()
       await Promise.resolve() // the acknowledgement
       notify()
     },
 
-    // Writes only the pages that changed (serialized pages, see serializePage).
-    // All-or-nothing: every page must already exist in the stored document with
-    // the same ID, otherwise nothing is written. Everything else in the stored
-    // document is left exactly as it was.
+    // Writes only the pages that changed. This is the USER's door (M-2, see saveDraft): a page is taken as a SAVE REQUEST, so only its
+    // EDITABLE part (elements, review) is written and the server-owned state (processing, originalExtraction) of the stored page is kept even
+    // when the request carries other values. All-or-nothing: every page must already exist in the stored document with the same ID, otherwise
+    // nothing is written. Everything else in the stored document is left exactly as it was.
     async savePages(id, pages) {
       if (simulateFailure) throw new StorageError(STORAGE_ERROR.unavailable, 'The (simulated) storage is unavailable.')
       const record = records.get(id)
@@ -261,6 +269,25 @@ export function createMemoryDocumentStore({ now = () => new Date().toISOString()
         if (index === undefined || record.snapshot.pages[index].id !== page.id) {
           throw new StorageError(STORAGE_ERROR.pageMismatch, `Page ${page?.pageNumber} does not match the stored document.`)
         }
+      }
+      for (const page of pages) record.snapshot.pages[positions.get(page.pageNumber)] = mergeEditable(record.snapshot.pages[positions.get(page.pageNumber)], page)
+      record.updatedAt = now()
+      await Promise.resolve() // the acknowledgement
+      notify()
+    },
+
+    // The SERVER's door (M-2): the pieces of this simulation that play the server (the queue finishing a job, the session reporting what it derived
+    // from a processing result) write COMPLETE pages here, including the server-owned processing state and preserved original extraction. A
+    // user's save never reaches this method. All-or-nothing, same page checks as savePages.
+    async writeServerPages(id, pages) {
+      if (simulateFailure) throw new StorageError(STORAGE_ERROR.unavailable, 'The (simulated) storage is unavailable.')
+      const record = records.get(id)
+      if (!record) throw new StorageError(STORAGE_ERROR.notFound, `No document with ID "${id}".`)
+      if (!Array.isArray(pages)) throw new StorageError(STORAGE_ERROR.pageMismatch, 'writeServerPages expects a list of pages.')
+      const positions = new Map(record.snapshot.pages.map((page, index) => [page.pageNumber, index]))
+      for (const page of pages) {
+        const index = positions.get(page?.pageNumber)
+        if (index === undefined || record.snapshot.pages[index].id !== page.id) throw new StorageError(STORAGE_ERROR.pageMismatch, `Page ${page?.pageNumber} does not match the stored document.`)
       }
       for (const page of pages) record.snapshot.pages[positions.get(page.pageNumber)] = deepClone(page)
       record.updatedAt = now()

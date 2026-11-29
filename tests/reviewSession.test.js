@@ -6,6 +6,7 @@ import { ACTION } from '../src/state/documentSession/documentReducer.js'
 import { canRedo, canUndo, selectReviewProgress } from '../src/state/documentSession/documentSelectors.js'
 import { createReviewSession, LEAVE_REASON, SESSION_ERROR, SessionLoadError } from '../src/state/documentSession/reviewSession.js'
 import { createMemoryDocumentStore } from '../src/services/documentStore.js'
+import { NOT_CONNECTED_APPROVAL } from '../src/services/approvalService.js'
 import { getPageUiStatus } from '../src/domain/document/pageStatus.js'
 import { field, heading, paragraph, table } from './helpers.js'
 import { createManualScheduler, deferred, makeSession, makeSnapshot, pageOf, settle } from './sessionHelpers.js'
@@ -608,7 +609,7 @@ describe('approval', () => {
   })
 
   test('without a backend, requesting approval is refused and nothing is approved', async () => {
-    const { session } = await fullyReviewed()
+    const { session } = await fullyReviewed({ approvalService: NOT_CONNECTED_APPROVAL })
     assert.equal(session.getApprovalEligibility().eligible, true)
     assert.deepEqual(await session.requestApproval(), { ok: false, code: 'APPROVAL_NOT_CONNECTED' })
     assert.equal(view(session).approvalStatus, 'none')
@@ -660,7 +661,7 @@ describe('approval', () => {
       assert.equal(employee.canCreateNewVersion(), false)
       assert.deepEqual(await employee.requestNewVersion(), { ok: false, code: SESSION_ERROR.noPermission })
 
-      const admin = makeSession({ approvalStatus: 'approved', role: 'orgAdmin' }).session
+      const admin = makeSession({ approvalStatus: 'approved', role: 'orgAdmin', approvalService: NOT_CONNECTED_APPROVAL }).session
       assert.deepEqual(await admin.requestNewVersion(), { ok: false, code: 'APPROVAL_NOT_CONNECTED' })
 
       const notApproved = makeSession({ role: 'orgAdmin' }).session

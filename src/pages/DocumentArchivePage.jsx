@@ -4,13 +4,12 @@ import { Icon } from '../components/common/Icon.jsx'
 import { ArchiveFilters } from '../components/documents/ArchiveFilters.jsx'
 import { ExportDialog } from '../components/documents/ExportDialog.jsx'
 import { DocumentListItem } from '../components/review/DocumentListItem.jsx'
-import { selectArchive } from '../domain/document/access.js'
-import { availableTypes, EMPTY_FILTERS, filterDocuments, hasActiveFilters } from '../domain/document/archiveFilter.js'
-import { useCurrentUser } from '../hooks/useCurrentUser.js'
+import { archiveTypeOptions } from '../domain/document/archiveFilter.js'
+import { useArchiveQuery } from '../hooks/useArchiveQuery.js'
 import { useDocumentDeletion } from '../hooks/useDocumentDeletion.jsx'
-import { useDocumentListState } from '../hooks/useDocumentListState.js'
 import { useDocumentRetry } from '../hooks/useDocumentRetry.jsx'
 import { useTranslation } from '../hooks/useTranslation.js'
+import { documentService } from '../services/documentService.js'
 
 // Archive (decisions 7, 9, 12, 15, 39, 42, 43, 46): every document in every lifecycle state EXCEPT Pending
 // (decision 12, which supersedes the earlier "approved only" rule), with search and filters by name, document
@@ -19,19 +18,19 @@ import { useTranslation } from '../hooks/useTranslation.js'
 // (domain/document/permissions.js): open (read-only once approved), retry or manual entry for a failed
 // one, export of the approved results, and "move to the recycle bin" for the Admin only.
 //
-// The role checks and the data are SIMULATED in the interface until the backend exists; the server must
-// enforce them.
-export default function DocumentArchivePage() {
-  const { t } = useTranslation()
-  const user = useCurrentUser()
-  const list = useDocumentListState()
+// The archive is a SERVER query (Batch E, Wave 2): the filters, the sort and the page the user chose are sent to the document
+// service, which answers one page (the Backend in 'http' mode, the labelled simulation in development). The screen does not
+// filter anything itself, so what it shows is what the server decided the caller may see. `service` can be replaced (tests).
+export default function DocumentArchivePage({ service = documentService }) {
+  const { t, formatNumber } = useTranslation()
+  const archive = useArchiveQuery({ service })
   const deletion = useDocumentDeletion()
   const retry = useDocumentRetry()
-  const [filters, setFilters] = useState(EMPTY_FILTERS)
   const [exporting, setExporting] = useState(null)
 
-  const archived = selectArchive(list.items, user)
-  const shown = filterDocuments(archived, filters)
+  const list = archive.resource
+  const items = list.data?.items ?? []
+  const total = list.data?.total ?? 0
 
   let body
   if (list.status === 'loading') {
@@ -52,37 +51,39 @@ export default function DocumentArchivePage() {
         </p>
       </Alert>
     )
-  } else if (archived.length === 0) {
+  } else if (total === 0 && !archive.hasFilters) {
     body = (
       <section className="card queue-empty">
         <p>{t('archive.empty')}</p>
       </section>
     )
+  } else if (items.length === 0 && total === 0) {
+    body = (
+      <section className="card queue-empty">
+        <p>{t('archive.noResults')}</p>
+        <button type="button" className="button button--secondary" onClick={archive.clear}>
+          {t('archive.filters.clear')}
+        </button>
+      </section>
+    )
   } else {
     body = (
       <>
-        <ArchiveFilters
-          filters={filters}
-          types={availableTypes(archived)}
-          shown={shown.length}
-          total={archived.length}
-          canClear={hasActiveFilters(filters)}
-          onChange={setFilters}
-          onClear={() => setFilters(EMPTY_FILTERS)}
-        />
-        {shown.length === 0 ? (
-          <section className="card queue-empty">
-            <p>{t('archive.noResults')}</p>
-            <button type="button" className="button button--secondary" onClick={() => setFilters(EMPTY_FILTERS)}>
-              {t('archive.filters.clear')}
+        <ul className="queue-list" aria-label={t('archive.listLabel')} aria-busy={list.isFetching}>
+          {items.map((item) => (
+            <DocumentListItem key={item.id} item={item} onDelete={deletion.onDelete} onRetry={retry.onRetry} isRetrying={retry.busyId === item.id} onExport={setExporting} />
+          ))}
+        </ul>
+        {archive.pageCount > 1 && (
+          <nav className="archive-pagination" aria-label={t('archive.pagination.label')}>
+            <button type="button" className="button button--secondary button--sm" disabled={archive.page <= 1} onClick={() => archive.setPage(archive.page - 1)}>
+              {t('archive.pagination.previous')}
             </button>
-          </section>
-        ) : (
-          <ul className="queue-list" aria-label={t('archive.listLabel')}>
-            {shown.map((item) => (
-              <DocumentListItem key={item.id} item={item} onDelete={deletion.onDelete} onRetry={retry.onRetry} isRetrying={retry.busyId === item.id} onExport={setExporting} />
-            ))}
-          </ul>
+            <span role="status">{t('archive.pagination.pageOf', { page: formatNumber(archive.page), pages: formatNumber(archive.pageCount) })}</span>
+            <button type="button" className="button button--secondary button--sm" disabled={archive.page >= archive.pageCount} onClick={() => archive.setPage(archive.page + 1)}>
+              {t('archive.pagination.next')}
+            </button>
+          </nav>
         )}
       </>
     )
@@ -105,10 +106,36 @@ export default function DocumentArchivePage() {
       {deletion.feedback}
       {retry.feedback}
 
-      <Alert tone="info" title={t('archive.temporaryTitle')}>
-        <p>{t('archive.temporaryNote')}</p>
-        <p>{t('queue.simulatedNote')}</p>
-      </Alert>
+      {service.isMock && (
+        <Alert tone="info" title={t('archive.temporaryTitle')}>
+          <p>{t('archive.temporaryNote')}</p>
+          <p>{t('queue.simulatedNote')}</p>
+        </Alert>
+      )}
+
+      {list.refreshError && (
+        <Alert tone="warning">
+          <p>{t('archive.refreshFailed')}</p>
+        </Alert>
+      )}
+
+      <ArchiveFilters
+        filters={archive.filters}
+        types={archiveTypeOptions(items)}
+        shown={items.length}
+        total={total}
+        canClear={archive.hasFilters}
+        onChange={archive.setFilters}
+        onClear={archive.clear}
+        sort={archive.sort}
+        onSortChange={archive.setSort}
+      />
+      {list.isFetching && list.status === 'ready' && (
+        <p className="auth-loading" role="status">
+          <span className="spinner" aria-hidden="true" />
+          {t('archive.refreshing')}
+        </p>
+      )}
 
       {body}
       {deletion.dialog}

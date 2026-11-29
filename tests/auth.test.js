@@ -15,7 +15,8 @@ import { getNavigationGroup, navigationItems } from '../src/routes/navigation.js
 import { getPostLoginPath, getRouteDecision, ROUTE_DECISION } from '../src/routes/routeAccess.js'
 import { API_ERROR, ApiError, createApiClient } from '../src/services/apiClient.js'
 import { AUTH_ERROR, AuthError } from '../src/services/authErrors.js'
-import { createAuthService, httpAuthService } from '../src/services/authService.js'
+import { createAuthService } from '../src/services/authService.js'
+import { createHttpAuthService } from '../src/services/httpAuthService.js'
 import { createMemoryDocumentStore } from '../src/services/documentStore.js'
 import { AUTH_STATUS, createAuthStore, SESSION_EXPIRED, shouldClearSessionData } from '../src/state/auth/authStore.js'
 import { getInitials } from '../src/utils/userInitials.js'
@@ -243,17 +244,20 @@ describe('data never leaks between sessions', () => {
 })
 
 describe('the auth service in a production-like environment', () => {
-  test('without the development flag the real (not connected) service is used', async () => {
+  test('without the development flag the real (HTTP) service is used, never the mock', async () => {
     // Node has no import.meta.env, exactly like a build where DEV is false.
     const service = createAuthService()
-    assert.equal(service, httpAuthService)
+    assert.equal(service.isMock, false)
     assert.equal(service.devAccounts, undefined)
+    assert.equal(service.resetDevData, undefined)
   })
 
-  test('it never signs anyone in, whatever the credentials', async () => {
-    assert.equal(await httpAuthService.restoreSession(), null)
+  test('it never signs anyone in without the server: with no reachable backend, whatever the credentials (Wave 2: was "not connected")', async () => {
+    const unreachable = createApiClient({ baseUrl: '/api/v1', fetchImpl: async () => Promise.reject(new TypeError('fetch failed')) })
+    const service = createHttpAuthService({ client: unreachable, registerRefresh: () => {}, setToken: () => assert.fail('a token must never be set'), clearToken: () => {} })
+    await assert.rejects(service.restoreSession(), (error) => error instanceof AuthError && error.code === AUTH_ERROR.network)
     for (const credentials of [{ identifier: 'admin', password: 'admin-dev' }, { identifier: 'employee', password: 'employee-dev' }, {}]) {
-      await assert.rejects(httpAuthService.login(credentials), (error) => error instanceof AuthError && error.code === AUTH_ERROR.notConnected)
+      await assert.rejects(service.login(credentials), (error) => error instanceof AuthError && error.code === AUTH_ERROR.network)
     }
   })
 })

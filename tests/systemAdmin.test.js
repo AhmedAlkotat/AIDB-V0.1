@@ -753,19 +753,28 @@ describe('notification service', () => {
 })
 
 describe('production services (backend not connected)', () => {
-  test('without the development flag every service is the "not connected" one, never inventing data', async () => {
-    const pairs = [
-      [createSettingsService(), NOT_CONNECTED_SETTINGS, () => createSettingsService().getSettings()],
-      [createRecycleBinService(), NOT_CONNECTED_RECYCLE_BIN, () => createRecycleBinService().listDeleted()],
-      [createBackupService(), NOT_CONNECTED_BACKUPS, () => createBackupService().listBackups()],
-      [createAuditLogService(), NOT_CONNECTED_AUDIT, () => createAuditLogService().listEntries()],
-      [createStorageService(), NOT_CONNECTED_STORAGE, () => createStorageService().getStatus()],
-      [createNotificationService(), NOT_CONNECTED_NOTIFICATIONS, () => createNotificationService().list()],
-    ]
-    for (const [service, expected, call] of pairs) {
-      assert.equal(service, expected)
+  // Wave 2: in 'http' mode the factories return the HTTP adapters (never a simulation, see httpAdapters.test.js). The "not
+  // connected" placeholders stay as the explicit stand-in of a screen or a test that has no service, and still refuse everything.
+  test('without the development flag every factory returns a real (HTTP) adapter: not a mock, no simulation switches', () => {
+    for (const service of [createSettingsService(), createRecycleBinService(), createBackupService(), createAuditLogService(), createStorageService(), createNotificationService()]) {
       assert.equal(service.isMock, false)
       assert.equal(service.dev, undefined) // no simulation switches in production
+      for (const placeholder of [NOT_CONNECTED_SETTINGS, NOT_CONNECTED_RECYCLE_BIN, NOT_CONNECTED_BACKUPS, NOT_CONNECTED_AUDIT, NOT_CONNECTED_STORAGE, NOT_CONNECTED_NOTIFICATIONS]) assert.notEqual(service, placeholder)
+    }
+  })
+
+  test('the "not connected" placeholders refuse every call and invent no data', async () => {
+    const pairs = [
+      [NOT_CONNECTED_SETTINGS, () => NOT_CONNECTED_SETTINGS.getSettings()],
+      [NOT_CONNECTED_RECYCLE_BIN, () => NOT_CONNECTED_RECYCLE_BIN.listDeleted()],
+      [NOT_CONNECTED_BACKUPS, () => NOT_CONNECTED_BACKUPS.listBackups()],
+      [NOT_CONNECTED_AUDIT, () => NOT_CONNECTED_AUDIT.listEntries()],
+      [NOT_CONNECTED_STORAGE, () => NOT_CONNECTED_STORAGE.getStatus()],
+      [NOT_CONNECTED_NOTIFICATIONS, () => NOT_CONNECTED_NOTIFICATIONS.list()],
+    ]
+    for (const [service, call] of pairs) {
+      assert.equal(service.isMock, false)
+      assert.equal(service.dev, undefined)
       await rejectsWith(call(), SYSTEM_ERROR.notConnected)
     }
     await rejectsWith(NOT_CONNECTED_BACKUPS.restoreBackup('x', { acknowledged: true }), SYSTEM_ERROR.notConnected)

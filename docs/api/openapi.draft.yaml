@@ -1,8 +1,9 @@
-# AIDP — API contract DRAFT (Batch E, Wave 1 / E2)
+# AIDP — API contract DRAFT (Batch E Wave 1 / E2; extended by Wave 2 and the integration-readiness batch)
 #
 # STATUS: PROPOSAL. Nothing in this file is an agreement with the Backend or AI developers.
 # It is derived from the frontend service interfaces (src/services/*), the canonical document
-# model (src/domain/document/*) and the 50 approved decisions (AIDP_50_Decisions.pdf).
+# model (src/domain/document/*) and the 51 approved decisions (AIDP_50_Decisions.pdf = decisions 1-50; Decision 51, expired authentication
+# with unsaved work, was approved by the project owner and is described in docs/batch-e-wave-2.md and docs/backend-integration-handover.md).
 #
 # How to read the extensions (they exist so that tests and reviewers can check the draft):
 #   x-status      confirmed-requirement  the BEHAVIOUR is an approved decision; only the HTTP shape is proposed
@@ -18,6 +19,9 @@
 #   - refresh token: HttpOnly, Secure, SameSite=Strict cookie scoped to /api/v1/auth  (D7, open-question)
 #   - errors: one envelope (components/schemas/ErrorEnvelope), domain codes listed in error-codes.md
 #   - concurrency: every document write carries `baseRevision`; a stale one is refused with 409 revisionConflict
+#   - Decision 51 (what it needs from the Backend, Q-A9): `user.id` is STABLE per account across login and refresh (the frontend compares ids, never
+#     names); nothing is ever extended because the client holds unsaved work; GET /documents/{id}/status and POST /documents/{id}/lock are what the
+#     frontend uses to revalidate access, revision and lock after the same user signs in again
 #   - page isolation: a write names the pages it changes and never touches the others (decision 38)
 
 openapi: 3.0.3
@@ -77,7 +81,10 @@ paths:
     post:
       tags: [auth]
       operationId: refreshSession
-      summary: Exchange the refresh cookie for a new access token (also used to restore a session after a reload).
+      summary: >-
+        Exchange the refresh cookie for a new access token (also used to restore a session after a reload). The returned `user.id` MUST be
+        the id of the account the refresh cookie belongs to and stable for that account (Decision 51: a tab that already signed in as
+        another user refuses to adopt a refresh that answers with a different id).
       x-service: authService.restoreSession
       x-status: open-question
       x-decisions: [15, 16]
@@ -94,11 +101,12 @@ paths:
     post:
       tags: [auth]
       operationId: logout
-      summary: End the session and revoke the refresh token.
+      summary: End the session and revoke the refresh token. The refresh cookie alone is enough (no bearer token is required, so an already expired access token never blocks signing out).
       x-service: authService.logout
       x-status: open-question
       x-decisions: [16]
-      x-permission: any signed-in user
+      x-permission: refresh cookie (an access token is not required)
+      security: []
       responses:
         '204': { description: Signed out. The cookie is cleared. }
   /auth/session:
@@ -687,7 +695,8 @@ paths:
       operationId: getDocumentStatus
       summary: >-
         A cheap summary for POLLING (state, queue position, per-page processing, revision). Polling first, SSE later (D8):
-        a future event stream would deliver this same payload.
+        a future event stream would deliver this same payload. Also what the frontend reads, WITHOUT moving the revision a session saves on,
+        to revalidate access (`ownerId`, 404/403) and the revision after an expired authentication (Decision 51).
       x-service: documentService.getSummary
       x-status: proposed
       x-decisions: [2, 3, 22, 23]
@@ -901,7 +910,7 @@ paths:
       summary: >-
         Replace the page content with the pending candidate after the user's explicit confirmation. The accepted result is kept
         in the accepted-result history (decision 40).
-      x-service: documentService.sessionStore.updateMeta
+      x-service: documentService.sessionStore.decideCandidate
       x-status: open-question
       x-decisions: [38, 40]
       x-permission: lock holder
@@ -931,7 +940,7 @@ paths:
       tags: [review]
       operationId: rejectCandidate
       summary: Keep the current content. The candidate's CONTENT is discarded; only the attempt metadata remains (decision 40).
-      x-service: documentService.sessionStore.updateMeta
+      x-service: documentService.sessionStore.decideCandidate
       x-status: open-question
       x-decisions: [38, 40]
       x-permission: lock holder
@@ -977,7 +986,9 @@ paths:
       operationId: acquireLock
       summary: >-
         Take the document-level lock. A free, expired or own lock is granted; someone else's active lock is answered with
-        granted:false (not an error), so the UI can show who is editing. The lease is chosen by the SERVER (decision 47).
+        granted:false (not an error), so the UI can show who is editing. The lease is chosen by the SERVER (decision 47). Idempotent for
+        the current holder (Decision 51: after signing in again the frontend takes the lock again; the lease is never extended while the
+        user was signed out).
       x-service: editLockService.acquire
       x-status: open-question
       x-decisions: [47]
@@ -1416,10 +1427,16 @@ components:
         createdAt: { type: string, format: date-time }
         protected: { type: boolean }
         sizeBytes: { type: integer, nullable: true }
-        location: { type: string, enum: [local, external], nullable: true }
+        location: { type: string, enum: [local, external], nullable: true, description: 'Older single-location form; still read by the frontend. See `locations` (Q-E5).' }
+        locations:
+          type: array
+          items: { type: string, enum: [local, external] }
+          description: 'PROPOSED (Q-E5, not agreed): every place this backup is stored (decision 26: local AND a separate device). The screens show all of them.'
+        verifiedAt: { type: string, format: date-time, nullable: true, description: 'PROPOSED (Q-E5, not agreed): when the backup was last verified; null = never. The "verified" badge is blank without it (the frontend never invents it).' }
         encrypted: { type: boolean }
     BackupVerification:
       type: object
+      description: 'A list of checks. (The screens group them as an object; the adapter converts. Q-E5.)'
       required: [ok, checks]
       properties:
         ok: { type: boolean }
@@ -1658,6 +1675,8 @@ components:
         pageNumber: { type: integer, minimum: 1, description: The ORIGINAL page number (kept in exports as sourcePage). }
         processing:
           type: object
+          readOnly: true
+          description: 'SERVER-OWNED (M-2) - returned to the client, never accepted from it. Not part of PageSaveRequest.'
           required: [status]
           properties:
             status: { type: string, enum: [notProcessed, processing, succeeded, failed] }
@@ -1674,7 +1693,8 @@ components:
           items: { $ref: '#/components/schemas/Element' }
         originalExtraction:
           nullable: true
-          description: 'The preserved ORIGINAL extraction of the page (decision 49: the corrected and the extracted results are kept apart). null when none exists.'
+          readOnly: true
+          description: 'SERVER-OWNED (M-2): returned to the client, never accepted from it. The preserved ORIGINAL extraction of the page (decision 49: the corrected and the extracted results are kept apart). null when none exists.'
           type: object
           properties:
             elements:
@@ -1722,8 +1742,35 @@ components:
         pages:
           type: array
           minItems: 1
-          description: Only the pages that changed, each with its id; every one must already exist in the document (otherwise nothing is written).
-          items: { $ref: '#/components/schemas/Page' }
+          description: >-
+            Only the pages that changed (their EDITABLE content), each with its id; every one must already exist in the document (otherwise nothing is
+            written). PROPOSED (M-2, Q-I1): a page here is a `PageSaveRequest` - it carries the user's editable content and nothing the server owns.
+          items: { $ref: '#/components/schemas/PageSaveRequest' }
+    PageSaveRequest:
+      type: object
+      description: >-
+        PROVISIONAL - a frontend proposal the Backend developer has NOT agreed (docs/api/questions.md Q-I1, Blocking). What a save may carry for ONE
+        page: the user's editable working content (`elements`, as edited, deleted, added or entered by hand) and the user's own review confirmation
+        (`review`), identified by `id` and `pageNumber`. It deliberately has NO `processing` and NO `originalExtraction`: the processing state and
+        the preserved AI extraction (decision 49), the attempt log and the accepted-result history (decisions 11, 40) are SERVER-OWNED and an ordinary
+        save must never overwrite them. The Backend must REJECT (400 invalidInput, `fields.pages = serverOwnedField`) or IGNORE such fields - which of
+        the two is the Backend developer's decision (Q-I1); the frontend never sends them either way. A reprocessing result is not saved through this
+        schema: the user's decision goes through `candidateAccept` / `candidateReject` and the server replaces the page content itself.
+      required: [id, pageNumber, review, elements]
+      additionalProperties: false
+      properties:
+        id: { type: string }
+        pageNumber: { type: integer, minimum: 1 }
+        review:
+          type: object
+          required: [status]
+          properties:
+            status: { type: string, enum: [notReviewed, reviewed, invalidated] }
+            confirmedAt: { type: string, format: date-time, nullable: true, description: 'Open question Q-I1: should the server stamp this time itself?' }
+        elements:
+          type: array
+          description: The corrected working content.
+          items: { $ref: '#/components/schemas/Element' }
     RevisionResponse:
       type: object
       required: [revision]

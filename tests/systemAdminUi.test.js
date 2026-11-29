@@ -96,7 +96,7 @@ describe('Admin pages: header, simulation notice and loading state', () => {
 describe('simulated operations are never presented as real', () => {
   test('the restore confirmation spells out the consequences, needs an acknowledgement and says it is a simulation', async () => {
     const backup = { id: 'b1', createdAt: '2026-05-30T02:00:00.000Z', status: 'completed', type: 'scheduled', locations: ['local'], sizeBytes: 1024, protected: false }
-    const html = await render('/src/components/admin/RestoreDialog.jsx', { exportName: 'RestoreDialog', props: { backup, service: {}, onClose: noop, onFinished: noop } })
+    const html = await render('/src/components/admin/RestoreDialog.jsx', { exportName: 'RestoreDialog', props: { backup, service: { isMock: true }, onClose: noop, onFinished: noop } })
     for (const text of [/نسخة وقائية/, /ستُفقد/, /تُمنع الكتابة/, /تُلغى الاستعادة ولا يتغير شيء/, /محاكاة: لن يُستعاد أي شيء فعليًا/]) assert.match(html, text)
     assert.match(html, /type="checkbox"/)
     assert.match(html, /<button type="submit" class="button button--danger" disabled=""/) // off until the acknowledgement is ticked

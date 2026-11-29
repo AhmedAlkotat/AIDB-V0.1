@@ -48,7 +48,7 @@ const fail = (status, code, message, extra) => {
 export const ROUTES = [
   ['login', 'POST', '/auth/login', true, 'public'],
   ['refreshSession', 'POST', '/auth/refresh', true, 'public'],
-  ['logout', 'POST', '/auth/logout', true, 'user'],
+  ['logout', 'POST', '/auth/logout', true, 'public'], // the refresh cookie is enough: an expired access token must not block signing out (M4)
   ['getSession', 'GET', '/auth/session', true, 'user'],
   ['listEmployees', 'GET', '/employees', true, 'admin'],
   ['createEmployee', 'POST', '/employees', true, 'admin'],
@@ -361,7 +361,7 @@ export function createContractServer({ leaseMs = 60_000 } = {}) {
     },
 
     // recycle bin
-    listDeletedDocuments: () => ({ status: 200, body: [...state.documents.values()].filter((record) => record.deletedAt).map((record) => ({ ...summaryOf(record), deletedAt: record.deletedAt, deletedBy: record.deletedBy, purgeAt: null })) }),
+    listDeletedDocuments: () => ({ status: 200, body: [...state.documents.values()].filter((record) => record.deletedAt).map((record) => ({ ...summaryOf(record), deletedAt: record.deletedAt, deletedBy: record.deletedBy })) }),
     moveDocumentToBin({ actor, params }) {
       const record = visibleRecord(actor, params.documentId)
       const cancelledProcessing = ['pending', 'processing'].includes(stateOf(record))
@@ -478,7 +478,19 @@ export function createContractServer({ leaseMs = 60_000 } = {}) {
       // All-or-nothing, and only the named pages: page isolation (decision 38).
       const stored = new Map(record.snapshot.pages.map((page) => [page.pageNumber, page]))
       for (const page of pages) if (!stored.has(page?.pageNumber) || stored.get(page.pageNumber).id !== page.id) fail(400, 'invalidInput', `Page ${page?.pageNumber} does not match the stored document.`, { fields: { pages: 'mismatch' } })
-      record.snapshot.pages = record.snapshot.pages.map((page) => pages.find((candidate) => candidate.pageNumber === page.pageNumber) ?? page)
+      // PROPOSED rule (M-2, docs/api/questions.md Q-I1): a page in a save request holds ONLY `id`, `pageNumber`, `review` and `elements`. The
+      // server-owned fields (`processing`, `originalExtraction`) are refused, never written: this development server REJECTS them so a client that
+      // sends them is caught at once. The real Backend must reject or ignore them as well (the choice is for the Backend developer); this
+      // behaviour of a TEST TOOL proves nothing about the real Backend's security.
+      for (const page of pages) {
+        const extra = Object.keys(page).filter((key) => !['id', 'pageNumber', 'review', 'elements'].includes(key))
+        if (extra.length > 0) fail(400, 'invalidInput', `A save request may not carry: ${extra.join(', ')}.`, { fields: { pages: extra.some((key) => ['processing', 'originalExtraction'].includes(key)) ? 'serverOwnedField' : 'unknownField' } })
+      }
+      // Only the editable part is applied; the stored processing state and preserved original extraction stay exactly as they were.
+      record.snapshot.pages = record.snapshot.pages.map((page) => {
+        const incoming = pages.find((candidate) => candidate.pageNumber === page.pageNumber)
+        return incoming ? { ...page, review: incoming.review ?? page.review, elements: incoming.elements ?? page.elements } : page
+      })
       touch(record)
       return { status: 200, body: { revision: record.revision, updatedAt: record.updatedAt } }
     },
@@ -651,14 +663,17 @@ export function createContractServer({ leaseMs = 60_000 } = {}) {
     'complete-job'({ body }) {
       const job = state.jobs.find((candidate) => candidate.id === body.jobId) ?? fail(404, 'notFound', 'No such job.')
       const record = state.documents.get(job.documentId)
-      record.candidates[job.pageNumber] = { attempt: job.attempt, receivedAt: iso(), elements: fixtureElements(job.pageNumber, createSequentialIdGenerator(5000 + job.attempt * 100)) }
+      record.candidates[job.pageNumber] = { attempt: job.attempt, receivedAt: iso(), elements: fixtureElements(job.pageNumber, createSequentialIdGenerator(10_000 + ++state.seq * 100)) } // ids are unique inside the document (Q-B3), whatever page and attempt
       state.jobs = state.jobs.filter((candidate) => candidate.id !== job.id)
-      touch(record)
+      // A candidate is NOT page content: its arrival does not change the revision a session saves on (proposal for Q-B2, see
+      // docs/api/questions.md). Accepting it does (acceptCandidate).
     },
   }
 
   // ---- HTTP plumbing ----
   function cors(request, response) {
+    // The simulation controls are never offered to a web page: no CORS headers on them (see the Origin check in handle()).
+    if (request.url?.startsWith('/__contract/')) return
     const origin = request.headers.origin
     if (origin) {
       response.setHeader('Access-Control-Allow-Origin', origin)
@@ -697,6 +712,9 @@ export function createContractServer({ leaseMs = 60_000 } = {}) {
 
     try {
       if (url.pathname.startsWith('/__contract/')) {
+        // L5: the controls reset data and expire sessions. A browser always sends `Origin` on a cross-origin POST, so a page the
+        // developer happens to visit can never drive them; tests and scripts (no Origin) can.
+        if (request.headers.origin) fail(403, 'forbidden', 'The simulation controls are not available to web pages.')
         const name = url.pathname.slice('/__contract/'.length)
         if (!Object.hasOwn(controls, name)) fail(404, 'notFound', 'No such control.')
         await controls[name]({ body: body ?? {} })

@@ -10,8 +10,12 @@ await runChecks('Layout: sticky viewer and split pane', async ({ browser, check 
 
   // ---- L1: the sticky viewer (and divider) stay below the sticky header -------------
   await page.eval(`window.scrollTo(0, 0)`)
+  // The page must be able to scroll 700 px for the sticky check below; right after a cold start it may still be laying out, so WAIT
+  // for it and FAIL (never skip) when it never gets there.
+  await page.waitFor(`document.documentElement.scrollHeight - window.innerHeight >= 700`, { timeout: 10000 }).catch(() => {})
   const tall = await page.eval(`document.documentElement.scrollHeight > window.innerHeight + 300`)
   check('L1 precondition: the review page is taller than the window', tall)
+  check('L1 precondition: the review page can scroll 700 px (the sticky check is never skipped)', await page.eval(`document.documentElement.scrollHeight - window.innerHeight >= 700`))
   for (const scrollY of [150, 400, 700]) {
     await page.eval(`window.scrollTo(0, ${scrollY})`)
     await sleep(150)
@@ -28,7 +32,7 @@ await runChecks('Layout: sticky viewer and split pane', async ({ browser, check 
     check(`L1 scrollY=${m.scrolled}: viewer starts below the header (${m.viewerTop.toFixed(0)} >= ${m.headerBottom.toFixed(0)})`, m.viewerTop >= m.headerBottom - 0.5)
     check(`L1 scrollY=${m.scrolled}: zoom/rotate controls are not covered by the header`, m.toolbarReachable)
     const isStuck = Math.abs(m.viewerTop - (m.headerBottom + 16)) < 1
-    if (m.scrolled >= 700) check(`L1 scrollY=${m.scrolled}: the viewer is really sticky (top ${m.viewerTop.toFixed(0)} == header bottom + 16)`, isStuck)
+    if (scrollY >= 700) check(`L1 scrollY=${m.scrolled}: the viewer is really sticky (top ${m.viewerTop.toFixed(0)} == header bottom + 16)`, m.scrolled >= 700 && isStuck)
     if (isStuck) check(`L1 scrollY=${m.scrolled}: the whole stuck viewer card fits in the window (bottom ${m.viewerBottom.toFixed(0)} <= ${m.windowHeight})`, m.viewerBottom <= m.windowHeight + 0.5)
     if (m.dividerTop !== null) check(`L1 scrollY=${m.scrolled}: divider grip starts below the header`, m.dividerTop >= m.headerBottom - 0.5)
   }

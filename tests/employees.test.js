@@ -32,7 +32,9 @@ import { createMockEmployeeService } from '../src/dev/mockEmployeeService.js'
 import { AUTH_ERROR } from '../src/services/authErrors.js'
 import { createMemoryDocumentStore } from '../src/services/documentStore.js'
 import { EMPLOYEE_ERROR, EmployeeError } from '../src/services/employeeErrors.js'
-import { createEmployeeService, httpEmployeeService } from '../src/services/employeeService.js'
+import { createEmployeeService } from '../src/services/employeeService.js'
+import { createHttpEmployeeService } from '../src/services/httpEmployeeService.js'
+import { createApiClient } from '../src/services/apiClient.js'
 import { createEmployeeDirectory } from '../src/state/employees/employeeDirectory.js'
 import { makeSnapshot } from './sessionHelpers.js'
 
@@ -255,7 +257,7 @@ describe('mock employee service: operations', () => {
   })
 
   test('there is no way to delete an account, in either service', () => {
-    for (const service of [createMockEmployeeService({ storage: memoryStorage(), latencyMs: 0, accountStore: createMockAccountStore({ storage: memoryStorage() }) }), httpEmployeeService]) {
+    for (const service of [createMockEmployeeService({ storage: memoryStorage(), latencyMs: 0, accountStore: createMockAccountStore({ storage: memoryStorage() }) }), createHttpEmployeeService()]) {
       assert.deepEqual(Object.keys(service).filter((name) => /delete|remove|destroy|purge/i.test(name)), [])
     }
   })
@@ -326,14 +328,14 @@ describe('mock employee management and mock sign-in stay consistent', () => {
 })
 
 describe('services without a backend', () => {
-  test('production-like environments get the "not connected" service, which never answers with data', async () => {
+  test('production-like environments get the HTTP service, which never answers with data when the server cannot be reached (Wave 2: was "not connected")', async () => {
     const service = createEmployeeService() // Node has no import.meta.env, like a build where DEV is false
-    assert.equal(service, httpEmployeeService)
     assert.equal(service.isMock, false)
-    await rejectsWith(service.listEmployees(), EMPLOYEE_ERROR.notConnected)
-    await rejectsWith(service.createEmployee(newEmployee), EMPLOYEE_ERROR.notConnected)
-    await rejectsWith(service.setEmployeePassword('x', 'Strong-pass-1'), EMPLOYEE_ERROR.notConnected)
-    await rejectsWith(service.deactivateEmployee('x'), EMPLOYEE_ERROR.notConnected)
+    const unreachable = createHttpEmployeeService({ client: createApiClient({ baseUrl: '/api/v1', fetchImpl: async () => Promise.reject(new TypeError('fetch failed')) }) })
+    await rejectsWith(unreachable.listEmployees(), EMPLOYEE_ERROR.network)
+    await rejectsWith(unreachable.createEmployee(newEmployee), EMPLOYEE_ERROR.network)
+    await rejectsWith(unreachable.setEmployeePassword('x', 'Strong-pass-1'), EMPLOYEE_ERROR.network)
+    await rejectsWith(unreachable.deactivateEmployee('x'), EMPLOYEE_ERROR.network)
   })
 })
 

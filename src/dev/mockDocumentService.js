@@ -41,6 +41,20 @@ export function createMockDocumentService({ context = getMockContext(), store = 
     return store.get(id)
   }
 
+  // One page of the archive/queue query, as the server answers it. Sorting: uploadedAt_desc (default), uploadedAt_asc, name_asc.
+  // `actor` (mock only): the signed-in user as the SCREEN knows it. A real server knows the caller from the session; the
+  // simulation reads its own session marker and uses this hint when the marker is missing (server-side rendering in tests).
+  function queryPage(query, actor = context.currentActor()) {
+    const select = VIEW_SELECTORS[query.view ?? 'all'] ?? VIEW_SELECTORS.all
+    const visible = actor ? select(summaries(), actor) : []
+    const filtered = filterDocuments(visible, { query: query.query, type: query.type, state: query.state, from: query.from, to: query.to }) // newest first
+    if (query.sort === 'uploadedAt_asc') filtered.reverse()
+    else if (query.sort === 'name_asc') filtered.sort((a, b) => String(a.name).localeCompare(String(b.name), 'ar') || String(b.createdAt).localeCompare(String(a.createdAt)))
+    const pageSize = Math.max(1, query.pageSize ?? 50)
+    const page = Math.max(1, query.page ?? 1)
+    return { items: filtered.slice((page - 1) * pageSize, page * pageSize), total: filtered.length, page, pageSize }
+  }
+
   const service = {
     isMock: true,
     isDurable: store.isDurable,
@@ -52,17 +66,10 @@ export function createMockDocumentService({ context = getMockContext(), store = 
 
     list: async () => summaries(),
 
-    // The server-side query: ownership, view, filters and paging are applied HERE (not in the screens).
-    listPage: async (query = {}) => {
-      const actor = context.currentActor()
-      const select = VIEW_SELECTORS[query.view ?? 'all'] ?? VIEW_SELECTORS.all
-      const visible = actor ? select(summaries(), actor) : []
-      const filtered = filterDocuments(visible, { query: query.query, type: query.type, state: query.state, from: query.from, to: query.to })
-      if (query.sort === 'uploadedAt_asc') filtered.reverse()
-      const pageSize = Math.max(1, query.pageSize ?? 50)
-      const page = Math.max(1, query.page ?? 1)
-      return { items: filtered.slice((page - 1) * pageSize, page * pageSize), total: filtered.length, page, pageSize }
-    },
+    // The server-side query: ownership, view, filters, sorting and paging are applied HERE (not in the screens). The same
+    // result is available synchronously as `peekPage` so a screen's first render shows it at once (HTTP adapters have none).
+    listPage: async (query = {}, { actor } = {}) => queryPage(query, actor ?? context.currentActor()),
+    peekPage: (query = {}, { actor } = {}) => queryPage(query, actor ?? context.currentActor()),
 
     getSummary: async (id) => summaryOf(id),
     getMeta: async (id) => metaOf(id),

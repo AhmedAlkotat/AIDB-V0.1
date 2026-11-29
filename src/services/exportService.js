@@ -6,12 +6,14 @@
 //        their original page numbers kept in the data. `blob` is present only when a real file was produced.
 //   getOriginal(documentId)                -> Promise<{ fileName, blob }>  the complete original document, separately
 //
-// REPLACEABLE and NOT CONNECTED TO A BACKEND YET: the production service refuses ("not connected") and creates no
-// file. The development simulation (src/dev/mockExportService.js, reachable only through the `import.meta.env.DEV`
+// REPLACEABLE. In 'http' mode the service is the HTTP adapter (httpWorkflowServices.js): it ASKS THE SERVER for the file
+// (the Backend generates DOCX, XLSX, PDF and JSON, decision D3), downloads it and reports honestly; the frontend never
+// builds a placeholder file. The development simulation (src/dev/mockExportService.js, reachable only through the `import.meta.env.DEV`
 // branch) says plainly that it is a simulation: it builds a real JSON file from the approved data (that needs no
 // library) but it does NOT fabricate Word, Excel or PDF files; those need the server (Batch E).
 
 import { createMockExportService } from '../dev/mockExportService.js'
+import { createHttpExportService } from './httpWorkflowServices.js'
 import { getServiceMode, SERVICE_MODE } from './serviceMode.js'
 import { createNotConnectedService, SYSTEM_ERROR, SystemError } from './systemErrors.js'
 
@@ -21,7 +23,7 @@ export const NOT_CONNECTED_EXPORT = createNotConnectedService(['exportDocument',
 
 export function createExportService() {
   if (getServiceMode() === SERVICE_MODE.mock && import.meta.env?.DEV) return createMockExportService()
-  return NOT_CONNECTED_EXPORT
+  return createHttpExportService()
 }
 
 export const exportService = createExportService()

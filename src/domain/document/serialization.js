@@ -40,6 +40,19 @@ export function serializePage(page, includeOriginalExtraction) {
   return serialized
 }
 
+// The EDITABLE part of one page, as a SAVE REQUEST (M-2, PROPOSED contract: docs/api/openapi.draft.yaml `PageSaveRequest`): only what the user
+// can change by editing, deleting, adding or entering content, and by confirming the page review. It deliberately has NO `processing` state, NO
+// `originalExtraction` and no attempt history: those belong to the server and an ordinary save must never be able to overwrite them, however the
+// page object it was made from looks (see domain/document/saveRequest.js).
+export function serializeEditablePage(page) {
+  return {
+    id: page.id,
+    pageNumber: page.pageNumber,
+    review: { status: page.review.status, confirmedAt: page.review.confirmedAt },
+    elements: page.elements.map(serializeElement),
+  }
+}
+
 // Returns a plain JSON-compatible object (deep copy). Throws
 // INVALID_DOCUMENT when the document does not pass validation, so invalid
 // data is never silently exported.

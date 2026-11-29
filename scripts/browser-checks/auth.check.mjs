@@ -39,6 +39,7 @@ await runChecks('Authentication and role-based access (Batch A)', async ({ brows
   await page.goto(`${BASE_URL}/archive`)
   await page.waitFor(`location.pathname === '/login'`)
   check('a signed-out visitor of a protected URL is redirected to the login page', (await path(page)) === '/login')
+  await page.waitFor(`document.querySelector('#login-identifier') && document.querySelector('#login-password') && !document.querySelector('.sidebar')`, { timeout: 10000 }).catch(() => {}) // wait for the render instead of reading the previous one
   check('the login page shows the form and no application shell', (await exists(page, '#login-identifier')) && (await exists(page, '#login-password')) && !(await exists(page, '.sidebar')))
   check('the login page is RTL Arabic by default', await page.eval(`document.documentElement.dir === 'rtl' && document.querySelector('.auth-card__title').textContent.includes('تسجيل الدخول')`))
   check('the development account helper is offered (development build only)', await exists(page, '.auth-dev'))
@@ -125,6 +126,7 @@ await runChecks('Authentication and role-based access (Batch A)', async ({ brows
   check('the Admin did not inherit the previous user\'s records', await page.eval(`import('/src/services/documentStore.js').then((m) => !m.documentStore.has('private-leak-check'))`))
   await page.click('a.sidebar__link[href="/admin/employees"]')
   await page.waitFor(`location.pathname === '/admin/employees'`)
+  await page.waitFor(`document.querySelector('.page-intro__title')?.textContent.trim() === 'إدارة الموظفين'`, { timeout: 10000 }).catch(() => {}) // wait for the page instead of reading the previous render
   check('the Admin opens the Admin page (not the access-denied page)', (await text(page, '.page-intro__title')) === 'إدارة الموظفين')
 
   // The existing approved-document rule now follows the authenticated role (it used to

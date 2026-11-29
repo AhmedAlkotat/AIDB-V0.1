@@ -144,19 +144,59 @@
   gap: 8px;
 }
 
-/* Shown while the session ended but unsaved work is still on screen (SessionExpiredBanner). */
-.session-expired {
-  margin-block-end: 16px;
+/* DECISION 51: covers the whole application while authentication is expired and unsaved edits are preserved in memory
+   (ReauthGate). The interface behind it is hidden and inert, so no document content is visible or reachable. */
+.reauth-gate {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  overflow-y: auto;
+  background: var(--color-bg, #f4f6fa);
 }
 
-.session-expired__form {
+.reauth-gate__card {
+  inline-size: min(100%, 520px);
+  display: grid;
+  gap: 14px;
+}
+
+.reauth-gate__title {
+  margin: 0;
+  font-size: 1.25rem;
+  color: var(--color-navy);
+}
+
+.reauth-gate__form {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin-block-start: 8px;
 }
 
-.session-expired__form .form-field__input {
+.reauth-gate__form .form-field__input {
   flex: 1 1 160px;
   min-width: 0;
+}
+
+.reauth-gate__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+}
+
+.reauth-gate__limit,
+.reauth-gate__error {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.reauth-gate__error {
+  color: var(--color-danger, #b42318);
+}
+
+.app-shell[hidden] {
+  display: none !important;
 }

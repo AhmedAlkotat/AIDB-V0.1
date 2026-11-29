@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router'
+import { useAuth } from '../hooks/useAuth.js'
 import { Alert } from '../components/common/Alert.jsx'
 import { Icon } from '../components/common/Icon.jsx'
 import { ExportDialog } from '../components/documents/ExportDialog.jsx'
+import { AccessRecoveryBanner } from '../components/review/AccessRecoveryBanner.jsx'
 import { ApprovalPanel } from '../components/review/ApprovalPanel.jsx'
 import { AttemptHistoryPanel } from '../components/review/AttemptHistoryPanel.jsx'
 import { ConfirmDialog } from '../components/review/ConfirmDialog.jsx'
@@ -33,6 +35,8 @@ import { useOriginalFile } from '../hooks/useOriginalFile.js'
 import { useReviewSession, useSessionView } from '../hooks/useReviewSession.js'
 import { useTranslation } from '../hooks/useTranslation.js'
 import { backFromReviewPath, ROUTES } from '../routes/paths.js'
+import { mockKey } from '../i18n/modeKey.js'
+import { approvalService } from '../services/approvalService.js'
 import { documentService } from '../services/documentService.js'
 import { documentWorkflowService } from '../services/documentWorkflowService.js'
 import { ACTION } from '../state/documentSession/documentReducer.js'
@@ -42,9 +46,10 @@ import { selectRedoDepth, selectUndoDepth } from '../state/documentSession/docum
 // side by side, page navigation, review confirmation, draft saving (automatic and the "Save draft" button),
 // the edit lock, the processing attempts, the version history and approval. All state lives in the review
 // session (see reviewSession.js); processing itself lives in the central queue, not here.
-function ReviewWorkspace({ session, record, summary }) {
+function ReviewWorkspace({ session, record, summary, onReload }) {
   const { t, formatNumber } = useTranslation()
   const user = useCurrentUser()
+  const { status: authStatus } = useAuth()
   const view = useSessionView(session)
   const meta = useDocumentMeta(record.id)
   const original = useOriginalFile(record.id, record.file)
@@ -62,7 +67,9 @@ function ReviewWorkspace({ session, record, summary }) {
   const isProcessing = page.processing.status === 'processing'
   // Without the document's edit lock nothing can be changed (decision 47): the lock status is "held" or the
   // lock is not used (null).
-  const isLockedOut = view.lock !== null && view.lock.status !== 'held' && !isApproved
+  // After an expired authentication the preserved edits may only be LOOKED AT until they are revalidated (Decision 51).
+  const isAccessBlocked = view.access.status !== 'ok'
+  const isLockedOut = (view.lock !== null && view.lock.status !== 'held' && !isApproved) || isAccessBlocked
   const disabled = isApproved || isProcessing || view.approvalPending || isLockedOut
   const saveStatus = session.getEffectiveSaveStatus()
   const actions = getDocumentActions(user, summary)
@@ -106,6 +113,10 @@ function ReviewWorkspace({ session, record, summary }) {
     }
   }, [session, record.id])
 
+  // Decision 51: while authentication is expired NO document content is rendered. The session (and with it the preserved edits)
+  // lives in this component's state, which is why the component stays mounted and only renders nothing.
+  if (authStatus === 'expired') return null
+
   return (
     <div className="page review-page">
       <ReviewHeader
@@ -120,7 +131,7 @@ function ReviewWorkspace({ session, record, summary }) {
         saveStatus={saveStatus}
         lastSavedAt={view.lastSavedAt}
         isTemporaryStorage={view.isTemporaryStorage}
-        canSave={!isApproved && (view.lock === null || view.lock.status === 'held')}
+        canSave={!isApproved && !isAccessBlocked && (view.lock === null || view.lock.status === 'held')}
         onRetrySave={() => session.retrySave()}
         onSaveDraft={() => session.saveDraft()}
       />
@@ -132,7 +143,8 @@ function ReviewWorkspace({ session, record, summary }) {
         </Link>
       </p>
 
-      <LockBanner lock={view.lock} isApproved={isApproved} hasUnsaved={saveStatus !== 'saved'} onRequest={() => session.requestEditLock()} />
+      <AccessRecoveryBanner access={view.access} onRecheck={() => session.recoverAccess({ user })} onDiscard={() => onReload()} />
+      <LockBanner lock={isAccessBlocked ? null : view.lock} isApproved={isApproved} hasUnsaved={saveStatus !== 'saved'} onRequest={() => session.requestEditLock()} />
       <DocumentStateBanner state={summary.state} failureCode={summary.failureCode} canRetry={actions.retry && !isLockedOut} onRetry={retryDocument} />
 
       <PageNavigator pages={document.pages} selectedPages={document.selectedPages} currentPage={currentPage} onGoTo={goTo} />
@@ -193,6 +205,7 @@ function ReviewWorkspace({ session, record, summary }) {
         canCreateNewVersion={session.canCreateNewVersion()}
         role={role}
         isApprovalPending={view.approvalPending}
+        isMock={approvalService.isMock}
         onApprove={() => session.requestApproval()}
         onNewVersion={() => session.requestNewVersion()}
         onExport={isApproved && canExport(user, summary) ? () => setIsExporting(true) : undefined}
@@ -237,7 +250,7 @@ function ReviewLoader({ documentId, summary }) {
   const result = useReviewSession(documentId)
 
   if (result.status === 'ready') {
-    return <ReviewWorkspace session={result.session} record={result.record} summary={summary} />
+    return <ReviewWorkspace session={result.session} record={result.record} summary={summary} onReload={result.retry} />
   }
   if (result.status === 'loading') {
     return (
@@ -257,12 +270,12 @@ function ReviewLoader({ documentId, summary }) {
       <section className="card review-message" aria-live="polite">
         {result.status === 'missing' && (
           <Alert tone="warning" title={t('review.missing.title')}>
-            {t('review.missing.text')}
+            {t(mockKey('review.missing.text', documentService.isMock))}
           </Alert>
         )}
         {result.status === 'forbidden' && (
           <Alert tone="warning" title={t('review.forbidden.title')}>
-            {t('review.forbidden.text')}
+            {t(mockKey('review.forbidden.text', documentService.isMock))}
           </Alert>
         )}
         {result.status === 'error' && (
@@ -345,7 +358,7 @@ function LoadedReview({ documentId }) {
       <div className="page review-page">
         <section className="card review-message" aria-live="polite">
           <Alert tone="warning" title={t('review.missing.title')}>
-            {t('review.missing.text')}
+            {t(mockKey('review.missing.text', documentService.isMock))}
           </Alert>
           <BackToQueue />
         </section>
@@ -357,7 +370,7 @@ function LoadedReview({ documentId }) {
       <div className="page review-page">
         <section className="card review-message" aria-live="polite">
           <Alert tone="warning" title={t('review.forbidden.title')}>
-            {t('review.forbidden.text')}
+            {t(mockKey('review.forbidden.text', documentService.isMock))}
           </Alert>
           <BackToQueue />
         </section>
