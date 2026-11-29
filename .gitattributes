@@ -1,0 +1,12 @@
+# Byte-exact vendored assets.
+#
+# These files are copied UNCHANGED from third-party distributions (pdfjs-dist, the Cairo font) and shipped with the application, and tests compare them
+# byte for byte with the installed pdfjs-dist (tests/pdfAssets.test.js, scripts/sync-pdfjs-assets.mjs --check). With core.autocrlf=true (the Windows default)
+# Git would rewrite their text files (licences, notices, font documentation) to CRLF on checkout, so a Windows clone no longer matched the originals and
+# that test failed although the repository content was correct.
+#
+# "-text" turns every end-of-line conversion OFF for these paths, on every platform and whatever core.autocrlf says: the working copy is exactly what is
+# stored in the repository. Nothing else in the repository is affected (source, tests and documents keep Git's normal handling).
+public/pdfjs/** -text
+public/licenses/** -text
+src/assets/fonts/** -text
