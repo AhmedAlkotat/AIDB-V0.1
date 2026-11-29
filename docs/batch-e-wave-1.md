@@ -14,7 +14,7 @@ approved decisions remain authoritative; decisions D1–D10 of the E1 audit are 
 | Error mapping | one mapping HTTP → `SystemError` / `AuthError` / `EmployeeError` | `src/services/apiErrors.js` |
 | Async document service (D2) | port + development adapter + HTTP adapter; screens no longer touch the store | `src/services/documentService.js`, `httpDocumentService.js`, `documentDto.js`, `changeFeed.js`, `src/dev/mockDocumentService.js` |
 | Loading / failure / stale / cancel | framework-free live resource + hooks | `src/state/resource/liveResource.js`, `src/hooks/useLiveResource.js` |
-| Unsaved work vs 401 | the session is "expiring", not ended; re-login in place | `src/state/auth/unsavedWork.js`, `authStore.js`, `components/auth/SessionExpiredBanner.jsx` |
+| Unsaved work vs 401 | *(Wave 1 behaviour, **superseded by Decision 51**: the session is now EXPIRED at once, the document hidden, the edits preserved in memory and recovered only by the same user after a revalidation)* | `src/state/auth/unsavedWork.js`, `authStore.js`, `components/auth/ReauthGate.jsx` |
 | Contract server (D6) | development-only, Node built-ins, deterministic fixtures | `scripts/contract-server/` |
 | Production bundle | no simulated store, queue, accounts or demo documents (less than before: the store used to be in the bundle) | `PURE` markers, `main.jsx` split |
 | H1 fix | revision protection (see §3) | `httpDocumentService.js`, `useReviewSession.js` |
@@ -41,7 +41,7 @@ review session ─► documentService.getSessionStore(id, { revision })   (the s
 * **Stale responses**: every load has a ticket; only the newest may write. A failed background refresh keeps the data on screen.
   Leaving a screen aborts what is in flight.
 * **Unsaved work is never dropped on a 401 or a network error**: failed writes reject and the review session keeps its unsaved
-  state; a 401 with unsaved work only marks the session "expiring" and the same user re-authenticates in place.
+  state; *(superseded by Decision 51: a 401 with unsaved work now expires authentication at once and hides the document; the same user signs in again and everything is revalidated before saving).*
 
 ## 3. H1 — revision protection (lost updates)
 
@@ -97,6 +97,8 @@ are untouched.
 | O-1 / O-3 | Save confirmation; favicon | PASS (manual) |
 
 ## 7. Deferred (Wave 2 and later)
+
+> **Wave 2 has handled this list: see `docs/batch-e-wave-2.md` (status of every item, M1–M8 and L1–L8).**
 
 **Needs the real Backend / AI (cannot be done before):**
 * UAT-07 with two real accounts and a server-enforced lock (lease, renewal, idle release, checks on save / reprocess / approve).

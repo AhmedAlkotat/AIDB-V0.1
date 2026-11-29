@@ -18,9 +18,9 @@ VITE_API_MODE=http
 VITE_API_BASE_URL=http://127.0.0.1:5301/api/v1
 ```
 
-In Wave 1 only the document service has an HTTP adapter; every other service still reports "not connected" in `http` mode (their
-adapters are Wave 2), so the full UI cannot be driven against this server yet. The tests (`tests/contractServer.test.js`) drive it
-through the real API client and the real HTTP document service.
+Every service has an HTTP adapter since Wave 2, so the whole UI can be driven against this server (`npm run check:browser:self-contained` does,
+in a real browser, including two tabs and offline PDF rendering). The tests (`tests/contractServer.test.js`, `tests/httpIntegration.test.js`,
+`tests/decision51.test.js`) drive it through the real API client and the real adapters. It still proves nothing about the real Backend.
 
 ## What it does
 

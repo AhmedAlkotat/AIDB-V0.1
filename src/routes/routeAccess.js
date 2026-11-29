@@ -16,6 +16,9 @@ export const ROUTE_DECISION = Object.freeze({
 export function getRouteDecision({ status, user }, allowedRoles) {
   if (status === 'initializing') return ROUTE_DECISION.loading
   if (status === 'failed') return ROUTE_DECISION.failed
+  // Decision 51: expired authentication with preserved unsaved edits keeps the routed screens MOUNTED (the edits live in them); the
+  // application shell hides them and shows the sign-in step. The identity is kept so the role guard stays consistent.
+  if (status === 'expired' && user) return allowedRoles && !allowedRoles.includes(user.role) ? ROUTE_DECISION.forbidden : ROUTE_DECISION.allow
   if (status !== 'authenticated' || !user) return ROUTE_DECISION.login
   if (allowedRoles && !allowedRoles.includes(user.role)) return ROUTE_DECISION.forbidden
   return ROUTE_DECISION.allow

@@ -2,11 +2,38 @@
 // build. Run it against `vite preview`, not the dev server (so it is not part of run-all):
 //
 //   npm run build
-//   npx vite preview --port 5198 --strictPort     (terminal 1)
-//   BASE_URL=http://localhost:5198 node scripts/browser-checks/auth-production.check.mjs
+//   npm run contract-server -- --port 5302                          (terminal 1: a server that answers 401 / invalid credentials)
+//   AIDP_DEV_API_PROXY=http://127.0.0.1:5302 npx vite preview --port 5198 --strictPort     (terminal 2; PowerShell: set $env:AIDP_DEV_API_PROXY first)
+//   BASE_URL=http://localhost:5198 node scripts/browser-checks/auth-production.check.mjs   (terminal 3)
+//
+// Since Wave 2 the production build talks to a real (HTTP) auth service, so it needs SOME server to answer: with none, the
+// application correctly shows "cannot verify the session" instead of the login page. Any mock account must be refused by that server.
 
+import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { sleep } from './cdp.mjs'
 import { BASE_URL, runChecks } from './harness.mjs'
+
+// L8: the strings that must NOT be in a production bundle are DERIVED from the development-only sources (src/dev, src/data/mock)
+// instead of being a hand-kept list that new simulations would silently escape. A string literal that appears in those files
+// and in NO production file is a development marker (a fixture id, a demo name, a session key, a "simulate" switch).
+const srcRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'src')
+function sourceFiles(directory) {
+  return readdirSync(directory).flatMap((name) => {
+    const path = join(directory, name)
+    return statSync(path).isDirectory() ? sourceFiles(path) : /\.(js|jsx)$/.test(name) ? [path] : []
+  })
+}
+// A quoted string of 8-80 characters without interpolation (template parts and code-looking text are not markers).
+const LITERAL = /(['"`])((?:(?!\1)[^\\\n$]){8,80})\1/g
+const usable = (value) => /[\p{L}\p{N}]/u.test(value) && !/^[./@]|^https?:|^(?:import|export|function|return)\b|\s{2,}/.test(value)
+const isDevelopmentFile = (file) => /[\\/]src[\\/](?:dev|data[\\/]mock)[\\/]/.test(file)
+const literalsOf = (file) => [...readFileSync(file, 'utf8').matchAll(LITERAL)].map((match) => match[2]).filter(usable)
+const developmentFiles = sourceFiles(srcRoot).filter((file) => isDevelopmentFile(file))
+const productionFiles = sourceFiles(srcRoot).filter((file) => !developmentFiles.includes(file))
+const productionLiterals = new Set(productionFiles.flatMap(literalsOf))
+export const developmentMarkers = [...new Set(developmentFiles.flatMap(literalsOf))].filter((value) => !productionLiterals.has(value) && value.length >= 10)
 
 const MOCK_KEY = 'aidp.dev.mockSession'
 const text = (page, selector) => page.eval(`document.querySelector(${JSON.stringify(selector)})?.textContent?.trim() ?? null`)
@@ -38,7 +65,7 @@ await runChecks('Production build has no mock authentication', async ({ browser,
     await submit(page, identifier, password)
     await page.waitFor(`document.querySelector('.alert--error')`)
     await sleep(200)
-    check(`the former mock account "${identifier}" cannot sign in`, (await text(page, '.alert--error')).includes('الخادم غير متصل') && !(await exists(page, '.user-badge')))
+    check(`the former mock account "${identifier}" cannot sign in (the server refuses the credentials)`, (await text(page, '.alert--error')).includes('غير صحيحة') && !(await exists(page, '.user-badge')))
   }
 
   // Since Batch E the entry script only checks the build configuration and then loads the application as a second chunk
@@ -50,6 +77,8 @@ await runChecks('Production build has no mock authentication', async ({ browser,
   // Batch D: the simulated document workflow (queue, lock, approval, export, templates, demonstration documents).
   check('the bundle contains no simulated document workflow: no mock queue, lock, export or template data', !/sim-other-editor|tpl-demo|simulateOtherEditor|releaseOtherEditor|failNextDocument|setInsufficientSpace|failNextExport|createMockProcessingQueue|createMockDocumentWorkflowService/.test(bundle))
   check('the bundle contains no simulated document service, store or store change feed', !/createMockDocumentService|createMemoryDocumentStore|setSimulatedFailure|isSimulatingFailure|forceFailure|MOCK_OCR_FAILED_FIXTURE/.test(bundle))
+  const leaked = developmentMarkers.filter((marker) => ['"', "'", '`'].some((quote) => bundle.includes(quote + marker + quote))) // a whole string literal, not a fragment of a longer production string
+  check(`L8: none of the ${developmentMarkers.length} development-only strings found in src/dev and src/data/mock is in the production bundle`, developmentMarkers.length > 50 && leaked.length === 0, leaked.slice(0, 5).join(' | '))
   check('the bundle contains no demonstration documents', !/demo-review-8-pages|demo-approved-3-pages|مستند تجريبي للمراجعة|AIDP DEMO/.test(bundle))
 
   // A forged development account store must not create accounts either.
@@ -57,6 +86,6 @@ await runChecks('Production build has no mock authentication', async ({ browser,
   await submit(page, 'forged', 'forged-pass-1')
   await page.waitFor(`document.querySelector('.alert--error')`)
   await sleep(200)
-  check('a forged development account store creates no account', (await text(page, '.alert--error')).includes('الخادم غير متصل') && !(await exists(page, '.user-badge')))
+  check('a forged development account store creates no account', (await text(page, '.alert--error')).includes('غير صحيحة') && !(await exists(page, '.user-badge')))
   check('no console errors', page.consoleErrors.length === 0, page.consoleErrors.join(' | '))
 })

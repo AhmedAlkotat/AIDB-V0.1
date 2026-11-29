@@ -17,6 +17,13 @@ export const WORKFLOW_ERROR = Object.freeze({
   noSuchVersion: 'noSuchVersion',
   revisionConflict: 'revisionConflict', // the document changed since it was loaded (lost-update / stale-approval protection)
   unsupportedFileType: 'unsupportedFileType', // only PDF, JPG, JPEG and PNG are accepted
+  // The FRONTEND stopped waiting for a page result after its limit. The server's job was neither cancelled nor reported failed: it may
+  // still be running or have finished. Never shown or recorded as a processing failure (see reviewSession.js).
+  processingWaitTimedOut: 'processingWaitTimedOut',
+  // The frontend LOST CONTACT with the server while following a page job (the network failed, or the server answered 5xx) and its bounded
+  // retries ran out. Like processingWaitTimedOut it says nothing about the job itself: not failed, not cancelled, it may still finish.
+  // Never shown or recorded as a processing failure (see reviewSession.js).
+  processingStatusUnavailable: 'processingStatusUnavailable',
   forbidden: SYSTEM_ERROR.forbidden,
   notFound: SYSTEM_ERROR.notFound,
   notConnected: SYSTEM_ERROR.notConnected,

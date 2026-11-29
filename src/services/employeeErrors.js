@@ -7,6 +7,7 @@ export const EMPLOYEE_ERROR = Object.freeze({
   duplicateIdentifier: 'duplicateIdentifier',
   invalidInput: 'invalidInput',
   notConnected: 'notConnected',
+  unauthenticated: 'unauthenticated', // the session is over (HTTP 401 / sessionExpired)
   network: 'network',
   unknown: 'unknown',
 })

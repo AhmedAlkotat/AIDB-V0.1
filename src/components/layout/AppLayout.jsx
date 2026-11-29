@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { matchPath, Outlet, useLocation } from 'react-router'
-import { SessionExpiredBanner } from '../auth/SessionExpiredBanner.jsx'
+import { ReauthGate } from '../auth/ReauthGate.jsx'
 import { NotificationsProvider } from '../../contexts/NotificationsProvider.jsx'
+import { useAuth } from '../../hooks/useAuth.js'
 import { useMediaQuery } from '../../hooks/useMediaQuery.js'
 import { useTranslation } from '../../hooks/useTranslation.js'
 import { findNavigationItem } from '../../routes/navigation.js'
@@ -23,7 +24,11 @@ const DESKTOP_QUERY = '(min-width: 1024px)'
 // state applies to the current screen size.
 export function AppLayout() {
   const { t } = useTranslation()
+  const { status } = useAuth()
   const { pathname } = useLocation()
+  // Decision 51: while authentication is expired the whole interface stays MOUNTED (the review session that holds the preserved edits
+  // lives in it) but hidden and inert; the sign-in screen covers everything.
+  const isExpired = status === 'expired'
   const isDesktop = useMediaQuery(DESKTOP_QUERY)
   const [isDrawerOpen, setIsDrawerOpen] = useState(false)
   const [isDesktopCollapsed, setIsDesktopCollapsed] = useState(false)
@@ -76,6 +81,14 @@ export function AppLayout() {
     document.title = `${pageTitle} | ${t('app.name')}`
   }, [pageTitle, t])
 
+  // L-5: when the sign-in gate closes (the same user recovered, or the preserved edits are shown read-only) focus returns to the page content,
+  // because the element that had it was hidden behind the gate and is no longer focused.
+  const wasExpired = useRef(false)
+  useEffect(() => {
+    if (wasExpired.current && !isExpired) document.getElementById('main-content')?.focus()
+    wasExpired.current = isExpired
+  }, [isExpired])
+
   useEffect(() => {
     if (!isDrawerActive) return undefined
     function handleKeyDown(event) {
@@ -87,7 +100,8 @@ export function AppLayout() {
 
   return (
     <NotificationsProvider>
-    <div className={`app-shell${isDesktopCollapsed ? ' is-sidebar-collapsed' : ''}`}>
+    <ReauthGate />
+    <div className={`app-shell${isDesktopCollapsed ? ' is-sidebar-collapsed' : ''}`} hidden={isExpired} inert={isExpired} aria-hidden={isExpired ? 'true' : undefined}>
       <a href="#main-content" className="skip-link">
         {t('a11y.skipToContent')}
       </a>
@@ -107,7 +121,6 @@ export function AppLayout() {
           headerRef={headerRef}
         />
         <main id="main-content" className={`app-content${isReviewPage ? ' app-content--wide' : ''}`} tabIndex={-1}>
-          <SessionExpiredBanner />
           <Outlet />
         </main>
       </div>

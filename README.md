@@ -106,8 +106,10 @@ What is mock or temporary (and labelled as such in the UI):
 - Leaving the page is guarded with `useBlocker`, which needs a data router, so
   `main.jsx` uses `createBrowserRouter` + `RouterProvider` (all routes are still
   declared in `AppRoutes`).
-- PDF pages without embedded fonts use the browser's substitute fonts; PDF.js
-  font/CMap data is not bundled yet (scanned documents are unaffected).
+- PDF.js runs fully offline: the character maps, the standard-font substitutes and the JavaScript JBIG2 / JPEG 2000 decoders ship under `public/pdfjs/` (copied from the installed
+  `pdfjs-dist` by `npm run assets:pdfjs`; `npm run assets:pdfjs -- --check` verifies them) and are configured in `src/services/pdfjsAssets.js`. Licenses are kept next to them.
+  Remaining limits: a PDF font that is neither embedded, standard nor available on the machine falls back to a substitute; JBIG2 decoding shares the JPEG 2000 loading path but has
+  not been run with a real JBIG2 file; the unembedded fonts of other scripts need system fonts.
 
 ## Authentication and roles (Batch A)
 
@@ -116,10 +118,10 @@ What is mock or temporary (and labelled as such in the UI):
   `RequireRole` (`src/routes/AppRoutes.jsx`), and the sidebar lists only what the role may
   open (`src/routes/navigation.js`). **These checks only shape the interface**: the backend
   must enforce every permission.
-- The authentication service is replaceable (`src/services/authService.js`). It is **not
-  connected to a backend yet**: a production build cannot sign in (it reports "not
-  connected"); there is no bypass and no built-in credential. Endpoint names, the login
-  identifier, the JWT storage strategy and the response schemas are still to be agreed.
+- The authentication service is replaceable (`src/services/authService.js`). Since Batch E Wave 2 the production service is the
+  **HTTP adapter** (`src/services/httpAuthService.js`) over the PROPOSED auth endpoints: login, refresh-cookie session restoration,
+  logout. It has not been run against the real Backend (none exists yet). There is no bypass and no built-in credential. The
+  identifier, the token model and the response schemas are still to be agreed (`docs/api/questions.md`).
 - `npm run dev` uses a **development-only mock** (`src/dev/mockAuthService.js`, never part of
   production bundles). The login page offers buttons that fill in its accounts:
   `employee` / `employee-dev`, `admin` / `admin-dev`, and `disabled` / `disabled-dev` (a
@@ -128,8 +130,7 @@ What is mock or temporary (and labelled as such in the UI):
 - Signing out goes through `/logout`, so the review page's unsaved-work guard runs first.
   When the user signs out the in-memory documents are wiped, so nobody sees the previous
   user's documents.
-- `src/services/apiClient.js` is the shared HTTP client for the future API (not used by any
-  screen yet).
+- `src/services/apiClient.js` is the shared HTTP client; every service in `http` mode uses it.
 - `/admin/employees` is the Admin-only **employee management** (Batch B): list, search, status
   filter, create with an initial password, edit, set a new password, deactivate/reactivate. Accounts are
   never deleted and passwords are never shown. It talks to a replaceable service
@@ -152,13 +153,21 @@ are provisional and live in `src/domain/settings/settings.js`. See
 `docs/batch-c-system-administration.md`. Arabic and English are complete for every screen; a test
 (`tests/i18nCoverage.test.js`) keeps the two dictionaries identical and every used key defined.
 
-Browser checks (real Chrome/Edge, no extra dependency): start `npm run dev -- --port 5199`
+Browser checks that start their own servers (real Chrome/Edge): `npm run check:browser:self-contained` runs
+`http-mode.check.mjs` (the whole application in HTTP mode against the development contract server) and `offline.check.mjs` (the
+production build with the Internet cut off), `pdf-offline.check.mjs` (real PDFs — Arabic with embedded fonts, standard fonts, a predefined CMap, a JPEG 2000 image — rendered from the
+production build with the Internet blocked, plus a negative control) and `cross-tab.check.mjs` (two real tabs: logout propagation, Decision 51, session isolation) and `csp.check.mjs` (the production build under a strict Content-Security-Policy, with a negative control); run `npm run build` first.
+Browser checks that use the dev server (real Chrome/Edge, no extra dependency; they include `decision51-mock.check.mjs`, Decision 51 and cross-tab logout in Mock mode): start `npm run dev -- --port 5199`
 in one terminal and run `npm run check:browser` in another. They cover the layout (sticky
 viewer, split pane around 1024px, RTL/LTR), image rotation, the review interactions and the
 navigation guard, sign-in/roles (`auth.check.mjs`) employee management (`employees.check.mjs`) and system administration (`admin.check.mjs`); `auth-production.check.mjs` runs against
 `vite preview` and proves the mock sign-in is absent from a production build (see its header). See
 `scripts/browser-checks/`. Findings, fixes and the remaining gaps of the
 Phase 2 stabilization are in `docs/task-2-phase-2-review.md`.
+
+Backend and AI integration: start from [docs/backend-integration-handover.md](docs/backend-integration-handover.md) and [docs/ai-integration-handover.md](docs/ai-integration-handover.md);
+requirement coverage of the 51 decisions is in [docs/requirements-traceability.md](docs/requirements-traceability.md); the consolidated report of the integration-readiness batch
+(results, UAT) is [docs/batch-e-integration-readiness.md](docs/batch-e-integration-readiness.md).
 
 Tests: `npm test` runs the Node test runner over `tests/` (domain, session,
 autosave and the UI render tests, which load the real `.jsx` components through
@@ -168,14 +177,17 @@ Vite's SSR loader; no extra dependency).
 
 * **Service mode** (`src/services/serviceMode.js`, `.env.example`): `VITE_API_MODE=mock|http`. `npm run dev` defaults to `mock` (the
   in-browser simulations in `src/dev/`), a production build defaults to `http` and **refuses** `mock`; an unknown value stops the
-  application with a message (`src/main.jsx`). `http` never falls back to a simulation: a service without an HTTP adapter yet reports
-  "not connected". `VITE_API_BASE_URL` sets the API address (default `/api/v1`).
+  application with a message (`src/main.jsx`). `http` never falls back to a simulation (every service has an HTTP adapter; the `NOT_CONNECTED_*` placeholders exist only for a screen or
+  test that is given no service). `VITE_API_BASE_URL` sets the API address (default `/api/v1`).
 * **Asynchronous document service** (`src/services/documentService.js`): the one way screens, hooks and review sessions read and write
   documents. Adapters: the development simulation (`src/dev/mockDocumentService.js`) and the HTTP adapter
   (`src/services/httpDocumentService.js`, revision-based write protection, polling change feed ready for SSE).
 * **API client** (`src/services/apiClient.js`): bearer token held **in memory only**, per-request timeouts, FormData and binary
   responses, one silent refresh then one session-end hook; errors are mapped to the domain errors in `src/services/apiErrors.js`.
-  A 401 never discards unsaved review work (`src/state/auth/unsavedWork.js`, `SessionExpiredBanner`).
+  **Decision 51** (expired authentication with unsaved work): authentication is expired at once, the document is hidden behind an Arabic re-authentication screen
+  (`components/auth/ReauthGate.jsx`), the edits stay in the review session's memory only, only the same user (stable id) can recover them, and account, role, document access,
+  revision and edit lock are revalidated before editing or saving resumes (`state/auth/authStore.js`, `unsavedWork.js`, `reviewSession.js`). There is no lifetime and no discard timer.
+  **Cross-tab logout** is a same-origin BroadcastChannel signal (`state/auth/authChannel.js`); it does not replace server revocation and does not reach other browsers.
 * **Contract draft** (`docs/api/`): `openapi.draft.yaml` (53 operations, PROPOSED, not agreed), `error-codes.md`, `questions.md`.
   The development-only **contract server** (`npm run contract-server`, `scripts/contract-server/`) implements it with fixtures. It is not
   the backend. Details: `docs/batch-e-wave-1.md`.
@@ -242,3 +254,14 @@ Use logical CSS properties such as `margin-inline-start`, `padding-inline`, and
 
 Dependencies are locked in `package-lock.json`. During initialization npm's
 cache was kept inside the project in the gitignored `.npm-cache/` folder.
+
+## Batch E, Wave 2 — HTTP adapters, offline frontend, cache isolation
+
+All 14 services now have an HTTP adapter (`src/services/http*.js`); `VITE_API_MODE=http` never falls back to a simulation. The server-side
+archive query, the bundled Cairo font (SIL OFL 1.1, `src/assets/fonts/`, `public/licenses/`), the Vite cache isolation (`vite.cache.js`)
+and the status of every deferred finding are in **`docs/batch-e-wave-2.md`**. Nothing was run against the real Backend or the real AI. A later UAT finding (saved edits lost when a Mock session expired and the same user signed in again) is analysed and fixed in §13 of that report. The project owner's final manual UAT (eight scenarios: five in Mock mode, two against the HTTP **contract server**, one offline) all passed and are recorded in §14; the contract server is a test tool, **not** the Backend, and the real Backend and the real AI model are **not integrated or tested**. Hand-over documents: `docs/backend-integration-handover.md` and `docs/ai-integration-handover.md`.
+Run the tests from **PowerShell** (`npm test`): Git Bash's lower-case drive letter loads React twice in the SSR tests.
+
+## Final frontend remediation
+
+The twelve findings of the independent closure audit (H-1, M-1 to M-3, L-1 to L-8) are corrected and recorded in **`docs/final-frontend-remediation.md`**: a real service never describes its operations as simulations, a lost connection is never a failed processing attempt, a page save carries only the user's editable content, and every decision of the traceability matrix states separately what is implemented, what was verified against the proposed contract, and what was verified against a real Backend/AI (nothing yet). Nothing was run against the real Backend or the real AI. A later UAT finding (saved edits lost when a Mock session expired and the same user signed in again) is analysed and fixed in §13 of that report.

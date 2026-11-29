@@ -233,7 +233,9 @@ await runChecks('System administration, notifications and settings (Batch C)', a
   await page.click('.notification-bell__button')
   await page.waitFor(`document.querySelector('#notification-panel')`)
   await page.click('.notification-panel__all')
-  await page.waitFor(`location.pathname === '/notifications'`)
+  // L-8: the URL changes BEFORE the router has rendered the new page (the bell panel and the old page can still be in the DOM for a moment), so the
+  // wait is for the RENDERED state the check asserts - the notifications page is shown and the panel is gone - not for the URL alone.
+  await page.waitFor(`location.pathname === '/notifications' && document.querySelector('.page-intro__title')?.textContent === 'الإشعارات' && !document.querySelector('#notification-panel')`)
   check('"view all" opens the notifications page', (await text(page, '.page-intro__title')) === 'الإشعارات' && !(await exists(page, '#notification-panel')))
   check('the notifications page says it is simulated', await exists(page, '.alert--warning .badge--demo'))
   const pathBefore = await path(page)

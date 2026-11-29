@@ -339,9 +339,10 @@ describe('P2: creating a session has no side effects (React StrictMode creates t
     const scheduler = createManualScheduler()
     const store = createMemoryDocumentStore()
     const id = store.create({ name: 'x', snapshot: recoveredSnapshot(), kind: 'upload' })
+    // M-2: the recovered processing status is server-owned, so the recovery is written through the store's server door (not a user save).
     let writes = 0
-    const original = store.savePages
-    store.savePages = (...args) => {
+    const original = store.writeServerPages
+    store.writeServerPages = (...args) => {
       writes += 1
       return original.apply(store, args)
     }

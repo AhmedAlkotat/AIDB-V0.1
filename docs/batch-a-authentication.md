@@ -46,7 +46,7 @@ logout with unsaved work, Admin vs. Employee behaviour, data separation, AR/EN, 
 | # | Limitation | Why it is deferred / what is needed |
 |---|---|---|
 | L1 | **Session expiry during editing.** An HTTP 401 ends the session at once; the review screen unmounts without the unsaved-work prompt (it only stores pending edits locally, which are then wiped with the session). No screen uses the API client yet, so this cannot happen today. | Needs a token-expiry/refresh strategy agreed with the backend, and server-side persistence of drafts (decision 13). |
-| L2 | **Cross-tab logout synchronization.** Signing out in one tab does not sign out other tabs. | Depends on the final token storage strategy (e.g. a cookie or a `storage`/BroadcastChannel signal). |
+| L2 | *(**Closed** in the integration-readiness batch: same-origin BroadcastChannel signal, `state/auth/authChannel.js`.)* **Cross-tab logout synchronization.** Signing out in one tab does not sign out other tabs. | Depends on the final token storage strategy (e.g. a cookie or a `storage`/BroadcastChannel signal). |
 | L3 | **Real backend authentication and session revocation.** Production builds cannot sign in ("not connected"). Immediate revocation of a deactivated account's sessions (decision 16) is only modelled by the mock. | Backend (FastAPI/PostgreSQL) work, Batch E. |
 | L4 | **Final authentication API contract.** Endpoint names, the login identifier (username or email), JWT storage, refresh behaviour and response schemas are **not** agreed and are not defined in the frontend. | Joint decision with the backend teammate. |
 

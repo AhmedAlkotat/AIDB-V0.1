@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { RESTORE_STEPS } from '../../domain/backup/backup.js'
 import { useTranslation } from '../../hooks/useTranslation.js'
+import { mockKey } from '../../i18n/modeKey.js'
 import { ConfirmActionDialog } from '../common/ConfirmActionDialog.jsx'
 import { FormDialog } from '../common/FormDialog.jsx'
 import { systemErrorMessage } from '../common/systemErrorMessage.js'
@@ -9,7 +10,8 @@ import { systemErrorMessage } from '../common/systemErrorMessage.js'
 // will happen: the backup is verified and decrypted, a protective backup of the current state is
 // taken, data newer than the backup is lost, and writing is blocked while it runs. THEN the
 // progress of the steps. If the protective backup fails the restore is cancelled and nothing is
-// changed. IN THE FRONTEND THIS IS A SIMULATION: nothing is restored.
+// changed. In Mock mode (service.isMock === true) this is a SIMULATION and says so; with the real service the confirmation says plainly that
+// real data will be replaced.
 export function RestoreDialog({ backup, service, onClose, onFinished }) {
   const { t, formatDate } = useTranslation()
   const [started, setStarted] = useState(false)
@@ -34,7 +36,7 @@ export function RestoreDialog({ backup, service, onClose, onFinished }) {
           <li>{t('backups.restore.points.writesBlocked')}</li>
           <li>{t('backups.restore.points.cancelled')}</li>
         </ol>
-        <p className="confirm-warning">{t('backups.restore.simulation')}</p>
+        <p className="confirm-warning" data-restore-warning={service?.isMock === true ? 'simulation' : 'real'}>{t(service?.isMock === true ? 'backups.restore.simulation' : 'backups.restore.realWarning')}</p>
       </ConfirmActionDialog>
     )
   }
@@ -62,7 +64,7 @@ function RestoreProgress({ backup, service, onClose, onFinished }) {
   const running = outcome === null
   return (
     <FormDialog
-      title={t('backups.restore.progressTitle')}
+      title={t(mockKey('backups.restore.progressTitle', service?.isMock))}
       submitLabel={t('common.close')}
       cancelLabel={t('common.close')}
       hideCancel
@@ -81,9 +83,9 @@ function RestoreProgress({ backup, service, onClose, onFinished }) {
           )
         })}
       </ol>
-      {outcome?.ok && <p className="confirm-success">{t('backups.restore.done')}</p>}
+      {outcome?.ok && <p className="confirm-success">{t(mockKey('backups.restore.done', service?.isMock))}</p>}
       {outcome && !outcome.ok && <p className="confirm-warning">{outcome.errorCode ? systemErrorMessage(t, outcome.errorCode) : t('backups.restore.cancelled')}</p>}
-      <p className="confirm-warning">{t('backups.restore.simulation')}</p>
+      {service?.isMock === true && <p className="confirm-warning">{t('backups.restore.simulation')}</p>}
     </FormDialog>
   )
 }

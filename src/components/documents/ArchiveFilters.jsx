@@ -1,12 +1,15 @@
 import { useId } from 'react'
-import { ARCHIVE_STATES, UNCLASSIFIED } from '../../domain/document/archiveFilter.js'
+import { ARCHIVE_SORTS, ARCHIVE_STATES, UNCLASSIFIED } from '../../domain/document/archiveFilter.js'
 import { useTranslation } from '../../hooks/useTranslation.js'
 
+const SORT_LABEL = Object.freeze({ uploadedAt_desc: 'archive.sort.newest', uploadedAt_asc: 'archive.sort.oldest', name_asc: 'archive.sort.name' })
+
 // Search (name), document type, status and upload-date range of the archive (decision 9).
-// `filters` = { query, type, state, from, to }; `types` are the types present in the data.
-export function ArchiveFilters({ filters, types, shown, total, canClear, onChange, onClear }) {
+// `filters` = { query, type, state, from, to }; `types` are the types to offer. `sort` / `onSortChange` (optional) add the sort
+// control of the server-side archive query.
+export function ArchiveFilters({ filters, types, shown, total, canClear, onChange, onClear, sort, onSortChange }) {
   const { t, formatNumber } = useTranslation()
-  const ids = { search: useId(), type: useId(), state: useId(), from: useId(), to: useId() }
+  const ids = { search: useId(), type: useId(), state: useId(), from: useId(), to: useId(), sort: useId() }
   const set = (key) => (event) => onChange({ ...filters, [key]: event.target.value })
 
   return (
@@ -55,6 +58,20 @@ export function ArchiveFilters({ filters, types, shown, total, canClear, onChang
         </label>
         <input id={ids.to} type="date" className="form-field__input" value={filters.to} min={filters.from || undefined} onChange={set('to')} />
       </div>
+      {onSortChange && (
+        <div className="form-field">
+          <label className="form-field__label" htmlFor={ids.sort}>
+            {t('archive.sort.label')}
+          </label>
+          <select id={ids.sort} className="form-field__input" value={sort} onChange={(event) => onSortChange(event.target.value)}>
+            {ARCHIVE_SORTS.map((option) => (
+              <option key={option} value={option}>
+                {t(SORT_LABEL[option])}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
       <div className="archive-filters__footer">
         <p className="archive-filters__summary" role="status">
           {t('archive.filters.summary', { shown: formatNumber(shown), total: formatNumber(total) })}

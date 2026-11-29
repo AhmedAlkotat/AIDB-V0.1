@@ -10,6 +10,7 @@ import { BackupTable } from '../components/admin/BackupTable.jsx'
 import { DevSimulationPanel } from '../components/admin/DevSimulationPanel.jsx'
 import { RestoreDialog } from '../components/admin/RestoreDialog.jsx'
 import { BACKUP_STATUS, getNextScheduledBackup } from '../domain/backup/backup.js'
+import { mockKey } from '../i18n/modeKey.js'
 import { useResource } from '../hooks/useResource.js'
 import { useTranslation } from '../hooks/useTranslation.js'
 import { ROUTES } from '../routes/paths.js'
@@ -24,6 +25,9 @@ import { settingsService } from '../services/settingsService.js'
 // confirmation of decision 30.
 //
 // `service` and `settings` can be replaced (tests).
+// The notices whose wording differs between the simulation (Mock mode) and the real service (see i18n/modeKey.js).
+const MOCK_WORDED_NOTICES = new Set(['created', 'createFailed', 'verified'])
+
 export default function BackupsPage({ service = backupService, settings = settingsService }) {
   const { t, formatDate, formatDateTime } = useTranslation()
   const backups = useResource(() => service.listBackups())
@@ -87,7 +91,7 @@ export default function BackupsPage({ service = backupService, settings = settin
       <PageIntro id="backups-title" icon="database" title={t('nav.adminBackups')} description={t('backups.description')}>
         <button type="button" className="button button--primary page-intro__action" disabled={creating} onClick={createBackup}>
           {creating ? <span className="spinner" aria-hidden="true" /> : <Icon name="plus" />}
-          {t(creating ? 'backups.creating' : 'backups.create')}
+          {t(creating ? mockKey('backups.creating', service.isMock) : 'backups.create')}
         </button>
       </PageIntro>
 
@@ -95,7 +99,7 @@ export default function BackupsPage({ service = backupService, settings = settin
 
       {notice && (
         <Alert tone={notice.tone} onDismiss={() => setNotice(null)}>
-          {notice.text ?? t(`backups.notice.${notice.key}`)}
+          {notice.text ?? t(MOCK_WORDED_NOTICES.has(notice.key) ? mockKey(`backups.notice.${notice.key}`, service.isMock) : `backups.notice.${notice.key}`)}
         </Alert>
       )}
 
@@ -136,7 +140,7 @@ export default function BackupsPage({ service = backupService, settings = settin
               </div>
               <div>
                 <dt>{t('backups.config.encryption')}</dt>
-                <dd>{t('backups.config.encryptionText')}</dd>
+                <dd>{t(mockKey('backups.config.encryptionText', service.isMock))}</dd>
               </div>
               <div>
                 <dt>{t('backups.config.last')}</dt>
@@ -153,7 +157,7 @@ export default function BackupsPage({ service = backupService, settings = settin
           {list.length === 0 ? (
             <div className="queue-empty">
               <p className="employee-empty__title">{t('backups.empty.title')}</p>
-              <p>{t('backups.empty.text')}</p>
+              <p>{t(mockKey('backups.empty.text', service.isMock))}</p>
             </div>
           ) : (
             <BackupTable backups={list} busyId={busyId} onAction={handleAction} />

@@ -18,6 +18,7 @@ import { validateDocument } from '../src/domain/document/validation.js'
 import { runAcceptCandidate } from '../src/components/review/acceptFlow.js'
 import { summarizeElement } from '../src/components/review/elementSummary.js'
 import { createMemoryDocumentStore, StorageError } from '../src/services/documentStore.js'
+import { NOT_CONNECTED_APPROVAL } from '../src/services/approvalService.js'
 import { createMockProcessingService } from '../src/services/mockProcessingService.js'
 import { ACTION } from '../src/state/documentSession/documentReducer.js'
 import { canUndo } from '../src/state/documentSession/documentSelectors.js'
@@ -417,7 +418,7 @@ describe('M-4: approval freezes the document and is persisted', () => {
   })
 
   test('without a backend the request is refused, nothing is approved and the document stays editable', async () => {
-    const { session, store, id, ids } = await approvable()
+    const { session, store, id, ids } = await approvable({ approvalService: NOT_CONNECTED_APPROVAL })
     assert.deepEqual(await session.requestApproval(), { ok: false, code: 'APPROVAL_NOT_CONNECTED' })
     assert.equal(view(session).approvalPending, false)
     assert.equal(view(session).approvalStatus, 'none')
@@ -654,11 +655,19 @@ describe('M-5: autosave stores only the pages that changed', () => {
 
   test('a page left "processing" by an earlier session is recovered and only that page is stored', async () => {
     const { store, saves } = spyStore()
+    // M-2: the processing status is SERVER-owned, so the recovery is not a user save: it is reported through the store's server door, and only for that page.
+    const reported = []
+    const writeServerPages = store.writeServerPages
+    store.writeServerPages = (id, pages) => {
+      reported.push(pages.map((page) => page.pageNumber))
+      return writeServerPages(id, pages)
+    }
     const snapshot = makeSnapshot({ selectedPages: [1, 2, 3], totalPages: 3 })
     snapshot.pages[1].processing = { status: 'processing', errorCode: null }
     const { session, id } = makeSession({ store, snapshot })
     await session.flushSave()
-    assert.deepEqual(saves, [[2]])
+    assert.deepEqual(reported, [[2]])
+    assert.deepEqual(saves, [], 'no editable content changed, so no save request is made')
     assert.equal(store.get(id).snapshot.pages[1].processing.status, 'failed')
   })
 

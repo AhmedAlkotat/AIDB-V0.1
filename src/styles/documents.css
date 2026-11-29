@@ -224,3 +224,12 @@
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
 }
+
+/* The page controls of the server-side archive query. */
+.archive-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3, 0.75rem);
+  margin-block: var(--space-4, 1rem);
+}

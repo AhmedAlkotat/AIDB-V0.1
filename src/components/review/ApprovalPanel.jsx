@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { APPROVAL_BLOCKER } from '../../domain/document/approval.js'
 import { useTranslation } from '../../hooks/useTranslation.js'
+import { mockKey } from '../../i18n/modeKey.js'
 import { Alert } from '../common/Alert.jsx'
 import { Icon } from '../common/Icon.jsx'
 import { ConfirmDialog } from './ConfirmDialog.jsx'
@@ -44,7 +45,7 @@ function noticeFor(code) {
 // version, which keeps the previous approved version and needs its own approval (decision 14). Approval and
 // versions are SIMULATED until a backend records them; the panel says so and never claims success the service
 // did not acknowledge.
-export function ApprovalPanel({ eligibility, isApproved, canCreateNewVersion, role, isApprovalPending, onApprove, onNewVersion, onExport }) {
+export function ApprovalPanel({ eligibility, isApproved, canCreateNewVersion, role, isApprovalPending, isMock, onApprove, onNewVersion, onExport }) {
   const { t, formatNumber } = useTranslation()
   const [notice, setNotice] = useState(null) // { tone, key }
   const [isBusy, setIsBusy] = useState(false)
@@ -88,7 +89,7 @@ export function ApprovalPanel({ eligibility, isApproved, canCreateNewVersion, ro
             {t('review.approval.action')}
           </button>
           <p id="approval-note" className="approval-panel__note">
-            {t('review.approval.noBackend')}
+            {t(isMock === true ? 'review.approval.noBackend' : 'review.approval.serverNote')}
           </p>
         </>
       )}
@@ -114,7 +115,7 @@ export function ApprovalPanel({ eligibility, isApproved, canCreateNewVersion, ro
 
       {notice && (
         <Alert tone={notice.tone} title={t(`review.approval.notice.${notice.key}.title`)} onDismiss={() => setNotice(null)} dismissLabel={t('review.errors.dismiss')}>
-          {t(`review.approval.notice.${notice.key}.text`)}
+          {t(`review.approval.notice.${notice.key}.${notice.key === 'approved' ? mockKey('text', isMock) : 'text'}`)}
         </Alert>
       )}
 

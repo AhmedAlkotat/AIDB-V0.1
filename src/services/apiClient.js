@@ -111,11 +111,15 @@ async function readBody(response, responseType) {
 //   refreshSession()   -> Promise<boolean>   OPTIONAL: tries to obtain a new access token silently (one attempt shared
 //                                            by every request that failed at the same time); true = retry the request
 //   credentials                              fetch `credentials` (e.g. 'include' for the HttpOnly refresh cookie)
+//   canSend()          -> boolean            OPTIONAL gate (Decision 51): while it answers false no PROTECTED request (one
+//                                            without `skipAuth`) leaves the browser; it fails at once as UNAUTHORIZED without
+//                                            touching the network and without ending any session a second time
 export function createApiClient({
   baseUrl = '',
   getAccessToken = () => null,
   onUnauthorized = () => {},
   refreshSession = null,
+  canSend = () => true,
   fetchImpl = (...args) => globalThis.fetch(...args),
   timeoutMs = DEFAULT_TIMEOUT_MS,
   credentials,
@@ -138,6 +142,9 @@ export function createApiClient({
   // Per request: method, body, headers, signal, query, timeoutMs, responseType ('auto' | 'json' | 'text' | 'blob'),
   // skipAuth (no bearer token), handleUnauthorized (false: a 401 is just an error, e.g. on the login request).
   async function request(path, { method = 'GET', body, headers = {}, signal, query, timeoutMs: requestTimeout, responseType = 'auto', skipAuth = false, handleUnauthorized = true } = {}, attempt = 0) {
+    // Authentication is not valid (it expired and has not been restored, Decision 51): a protected operation is refused HERE, before
+    // anything is built or sent. Not reported to the unauthorized handler: the session is already known to be over.
+    if (!skipAuth && !canSend()) throw new ApiError(API_ERROR.unauthorized, 'Authentication is required.', { status: 0 })
     const finalHeaders = { Accept: responseType === 'blob' ? '*/*' : 'application/json', ...headers }
     const token = skipAuth ? null : getAccessToken()
     if (token) finalHeaders.Authorization = `Bearer ${token}`
@@ -161,17 +168,26 @@ export function createApiClient({
     const init = { method, headers: finalHeaders, body: payload, signal: controller.signal }
     if (credentials) init.credentials = credentials
 
+    // The timeout covers the WHOLE exchange: waiting for the answer AND reading its body (L1: a server that sends the headers
+    // and then stalls must not hang the screen). The timer is cleared only when the body has been read or the call failed.
+    const finish = () => {
+      clearTimeout(timer)
+      signal?.removeEventListener('abort', abortFromCaller)
+    }
+    // A failure while talking to the server: ours (timeout), the caller's (cancellation), or a network failure.
+    const transportFailure = (error) => {
+      if (error instanceof ApiError) return error
+      if (controller.signal.aborted && controller.signal.reason instanceof ApiError) return controller.signal.reason
+      if (signal?.aborted) return error // cancelled by the caller: not a network failure
+      return new ApiError(API_ERROR.network, 'The server could not be reached.')
+    }
+
     let response
     try {
       response = await fetchImpl(joinUrl(baseUrl, path) + buildQueryString(query), init)
     } catch (error) {
-      if (error instanceof ApiError) throw error
-      if (controller.signal.aborted && controller.signal.reason instanceof ApiError) throw controller.signal.reason
-      if (signal?.aborted) throw error // cancelled by the caller: not a network failure
-      throw new ApiError(API_ERROR.network, 'The server could not be reached.')
-    } finally {
-      clearTimeout(timer)
-      signal?.removeEventListener('abort', abortFromCaller)
+      finish()
+      throw transportFailure(error)
     }
 
     if (!response.ok) {
@@ -180,6 +196,8 @@ export function createApiClient({
         details = await readBody(response, 'auto')
       } catch {
         // An unreadable error body does not change the error itself.
+      } finally {
+        finish()
       }
       const code = codeForStatus(response.status)
       if (code === API_ERROR.unauthorized && handleUnauthorized && !skipAuth) {
@@ -191,7 +209,13 @@ export function createApiClient({
       }
       throw new ApiError(code, `The server answered with status ${response.status}.`, { status: response.status, details })
     }
-    return readBody(response, responseType)
+    try {
+      return await readBody(response, responseType)
+    } catch (error) {
+      throw transportFailure(error)
+    } finally {
+      finish()
+    }
   }
 
   return {
@@ -208,6 +232,7 @@ export function createApiClient({
 
 let unauthorizedHandler = null
 let refreshHandler = null
+let sendGate = null
 
 // The access token lives HERE, in memory, and nowhere else: it is never written to localStorage, sessionStorage or a
 // cookie by the frontend (decision D7; the refresh token is the server's HttpOnly cookie). A reload therefore starts
@@ -228,6 +253,15 @@ export function setUnauthorizedHandler(handler) {
   unauthorizedHandler = handler
   return () => {
     if (unauthorizedHandler === handler) unauthorizedHandler = null
+  }
+}
+
+// The auth layer registers whether protected requests may be sent at all (`() => boolean`; Decision 51: false while the
+// authentication has expired and has not been restored). Returns the function that removes it again.
+export function setRequestGate(gate) {
+  sendGate = gate
+  return () => {
+    if (sendGate === gate) sendGate = null
   }
 }
 
@@ -252,6 +286,7 @@ export function getApiClient() {
       getAccessToken: () => accessTokenProvider(),
       onUnauthorized: () => unauthorizedHandler?.(),
       refreshSession: () => (refreshHandler ? refreshHandler() : Promise.resolve(false)),
+      canSend: () => (sendGate ? sendGate() : true),
       credentials: 'include',
     })
   }
@@ -272,6 +307,7 @@ export const apiClient = Object.freeze({
 export function resetApiClientForTests() {
   appClient = null
   unauthorizedHandler = null
+  sendGate = null
   accessToken = null
   accessTokenProvider = () => accessToken
   refreshHandler = null

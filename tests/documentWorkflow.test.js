@@ -884,11 +884,12 @@ describe('templates and classification (the decisions define no template managem
 
 describe('production services are "not connected" and invent nothing', () => {
   test('each replaceable service refuses without a backend (Node has no import.meta.env, like a production build)', async () => {
-    assert.equal(createDocumentWorkflowService(), NOT_CONNECTED_WORKFLOW)
-    assert.equal(createApprovalService(), NOT_CONNECTED_APPROVAL)
-    assert.equal(createEditLockService(), NOT_CONNECTED_EDIT_LOCK)
-    assert.equal(createExportService(), NOT_CONNECTED_EXPORT)
-    assert.equal(createTemplateService(), NOT_CONNECTED_TEMPLATES)
+    // Wave 2: in 'http' mode the factories return the HTTP adapters (never a simulation); the "not connected" placeholders
+    // below remain as the explicit stand-ins for a screen or a test that has no service at all.
+    for (const service of [createDocumentWorkflowService(), createApprovalService(), createEditLockService(), createExportService(), createTemplateService()]) {
+      assert.equal(service.isMock, false)
+      assert.equal(service.dev, undefined) // no simulation switches in production
+    }
     for (const service of [NOT_CONNECTED_WORKFLOW, NOT_CONNECTED_EDIT_LOCK, NOT_CONNECTED_EXPORT, NOT_CONNECTED_TEMPLATES]) assert.equal(service.isMock, false)
     await rejectsWith(NOT_CONNECTED_WORKFLOW.registerDocument(), SYSTEM_ERROR.notConnected)
     await rejectsWith(NOT_CONNECTED_WORKFLOW.getUploadAvailability(), SYSTEM_ERROR.notConnected)

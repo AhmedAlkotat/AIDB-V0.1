@@ -75,6 +75,9 @@ export function createMockAuthService({ storage = globalThis.sessionStorage, lat
       return toUser(account)
     },
 
+    // Nothing is held in memory by the mock (the dev marker is per tab and is only removed by logout).
+    endLocalSession() {},
+
     async logout() {
       // The session ends at once; only the (simulated) server answer takes time.
       storage?.removeItem(MOCK_SESSION_KEY)

@@ -21,6 +21,7 @@
 // reopened session takes them back (`adopt`). Ports without that flag (the plain mock used by
 // older tests) are cancelled on close as before.
 
+import { canViewDocument } from '../../domain/document/access.js'
 import { canEditDocument, canCreateNewVersion, getApprovalEligibility, isDocumentApproved, APPROVAL_STATUS } from '../../domain/document/approval.js'
 import { addAcceptedResult, appendAttempt, ATTEMPT_SCOPE, ATTEMPT_STATUS, ATTEMPT_TRIGGER, nextAttemptNumber, updateAttempt } from '../../domain/document/attempts.js'
 import { findPage } from '../../domain/document/document.js'
@@ -29,11 +30,12 @@ import { checkExtractionResult, INVALID_EXTRACTION_RESULT } from '../../domain/d
 import { generateId as defaultGenerateId } from '../../domain/document/ids.js'
 import { PROCESSING_STATUS } from '../../domain/document/schema.js'
 import { SAVE_STATUS } from '../../domain/document/saveStatus.js'
-import { parseDocumentJson, serializeDocument, serializePage } from '../../domain/document/serialization.js'
+import { parseDocumentJson, serializeDocument, serializeEditablePage, serializePage } from '../../domain/document/serialization.js'
 import { validateElements } from '../../domain/document/validation.js'
 import { createAutosaveController } from '../../services/autosaveController.js'
 import { approvalService as defaultApprovalService, ApprovalNotConnectedError } from '../../services/approvalService.js'
 import { WORKFLOW_ERROR } from '../../services/workflowErrors.js'
+import { REVALIDATION_REASON } from '../auth/unsavedWork.js'
 import { ACTION, createEditorReducer, createInitialEditorState } from './documentReducer.js'
 
 // Reasons shown when leaving the page would lose or interrupt work.
@@ -56,7 +58,41 @@ export const SESSION_ERROR = Object.freeze({
   // Text typed but not committed was saved to the page while the user was deciding:
   // the content they compared is not the current content any more.
   pendingEditsCommitted: 'PENDING_EDITS_COMMITTED',
+  // Authentication ended (or the preserved edits could not be revalidated yet): nothing protected may be done (Decision 51).
+  accessSuspended: 'ACCESS_SUSPENDED',
 })
+
+// The access state of a session (Decision 51). `ok`: normal. `suspended`: authentication ended, the edits are preserved in memory
+// and every protected operation is refused. `blocked`: the user signed in again but the preserved edits could not be revalidated
+// (`reason`, REVALIDATION_REASON); they are shown read-only and nothing is saved, processed or approved until a check succeeds.
+export const ACCESS_STATUS = Object.freeze({ ok: 'ok', suspended: 'suspended', blocked: 'blocked' })
+
+// The refusal of a write while the session is suspended or blocked. It carries a code only: never content.
+class AccessSuspendedError extends Error {
+  constructor() {
+    super('Authentication is required before this can be saved.')
+    this.name = 'AccessSuspendedError'
+    this.code = 'unauthenticated'
+  }
+}
+
+// How a failed check on the server maps to a REVALIDATION_REASON (codes only, never the server's text).
+function revalidationReasonOf(error) {
+  switch (error?.code) {
+    case 'unauthenticated':
+    case 'sessionExpired':
+      return REVALIDATION_REASON.sessionExpired
+    case 'forbidden':
+    case 'notFound':
+      return REVALIDATION_REASON.accessLost
+    case 'accountDisabled':
+      return REVALIDATION_REASON.accountUnavailable
+    case 'network':
+      return REVALIDATION_REASON.network
+    default:
+      return REVALIDATION_REASON.unknown
+  }
+}
 
 export class SessionLoadError extends Error {
   constructor(errors) {
@@ -95,6 +131,10 @@ export function createReviewSession({
   autoProcess = true,
   userId, // the signed-in user's id; with the record's owner it decides who may approve (decision 39)
   lockService = null, // the document edit lock (decision 47); without one the session may always edit
+  // Reads the document's CURRENT summary from the server (`{ ownerId, revision, ... }` or null) for the re-check that follows an
+  // expired authentication (Decision 51). It must NOT move the revision this session saves on. Without one the access and
+  // revision checks are skipped (older callers).
+  accessCheck = null,
 }) {
   // ---- load the stored document (validated; nothing is repaired) -----------
   const parsed = parseDocumentJson(JSON.stringify(record.snapshot))
@@ -169,6 +209,8 @@ export function createReviewSession({
     lock: lockService ? { status: 'checking', holderName: null, expiresAt: null } : null,
     lastSavedAt: null, // when the storage last acknowledged a save of this session's edits
     role,
+    // Decision 51: see ACCESS_STATUS.
+    access: { status: ACCESS_STATUS.ok, reason: null },
     hasEdits: false,
     uncommittedCount: 0,
     isTemporaryStorage: !store.isDurable,
@@ -195,20 +237,35 @@ export function createReviewSession({
     return { ...page, processing: { status: before.status, errorCode: before.errorCode } }
   }
 
+  // A page needs saving only when its EDITABLE content changed (its elements or the user's own review confirmation). A change of the page's
+  // processing state or preserved original extraction is the SERVER's data (M-2): it is never part of a save, so it never makes a page "changed".
+  const editableChanged = (page) => {
+    const stored = persistedPages.get(page.pageNumber)
+    return stored === undefined || stored.elements !== page.elements || stored.review !== page.review
+  }
+
   async function persist() {
     const { document } = view.editor
-    const changed = document.pages.filter((page) => persistedPages.get(page.pageNumber) !== page)
-    if (changed.length === 0) return
+    const changed = document.pages.filter(editableChanged)
+    if (changed.length === 0) {
+      for (const page of document.pages) persistedPages.set(page.pageNumber, page) // only server-owned data differed: nothing to send
+      return
+    }
+    // Authentication ended or the edits could not be revalidated: nothing is sent (the edits stay in memory).
+    if (view.access.status !== ACCESS_STATUS.ok) throw new AccessSuspendedError()
     await assertLock() // the server checks the lock on every save (decision 47)
     if (typeof store.savePages === 'function') {
       for (const page of changed) {
         const check = validateElements(page.elements)
         if (!check.valid) throw new Error(`Page ${page.pageNumber} is not valid and was not saved.`)
       }
-      await store.savePages(record.id, changed.map((page) => serializePage(storable(page), true)))
+      // The request carries ONLY the editable part of the changed pages (serializeEditablePage): never the processing state, the preserved
+      // original extraction or any attempt history. Those are the server's (M-2).
+      await store.savePages(record.id, changed.map(serializeEditablePage))
       for (const page of changed) persistedPages.set(page.pageNumber, page)
     } else {
-      await store.saveDraft(record.id, serializeDocument({ ...document, pages: document.pages.map(storable) }, { includeOriginalExtraction: true }))
+      // An older store that takes the whole document: the same rule, what it receives holds editable content only.
+      await store.saveDraft(record.id, serializeDocument({ ...document, pages: document.pages.map(storable) }))
       for (const page of document.pages) persistedPages.set(page.pageNumber, page)
     }
   }
@@ -219,6 +276,19 @@ export function createReviewSession({
     setView({ save: { status: save.status, error: save.error }, ...(justSaved ? { lastSavedAt: now().toISOString() } : {}) })
   })
 
+  // SERVER-OWNED page state (M-2): the processing status and the preserved original extraction are never sent in a save. A store that PLAYS the
+  // server (the in-memory development store: it has `writeServerPages`) is told here, through its own server-side door, what the session
+  // derived from a processing result. The real server owns this state itself, so the HTTP store has no such door and nothing is sent.
+  function reportServerPageState(pageNumber) {
+    if (typeof store.writeServerPages !== 'function' || typeof store.peek !== 'function') return
+    const page = getPage(pageNumber)
+    const stored = store.peek(record.id)?.snapshot.pages.find((candidate) => candidate.pageNumber === pageNumber)
+    if (!page || !stored) return
+    const full = serializePage(storable(page), true)
+    if (JSON.stringify(stored.processing) === JSON.stringify(full.processing) && JSON.stringify(stored.originalExtraction ?? null) === JSON.stringify(full.originalExtraction ?? null)) return
+    Promise.resolve(store.writeServerPages(record.id, [{ ...stored, processing: full.processing, originalExtraction: full.originalExtraction }])).catch(() => {})
+  }
+
   function applyToEditor(action) {
     const before = view.editor
     const after = reducer(before, action)
@@ -228,18 +298,24 @@ export function createReviewSession({
     // can ever observe changed content together with a "saved" status.
     if (documentChanged) autosave.markDirty()
     setView({ editor: after, hasEdits: view.hasEdits || documentChanged })
+    if (documentChanged && (action.type === ACTION.pageProcessingStatusSet || action.type === ACTION.extractionApplied)) reportServerPageState(action.pageNumber)
     return after
   }
 
   const getPage = (pageNumber) => findPage(view.editor.document, pageNumber)
   const isApproved = () => isDocumentApproved(view.approvalStatus)
 
+  // The revision of the content THIS session loaded or last wrote (its own store's validated base, L-3). Approval and reprocessing requests are
+  // based on it and on nothing else: a service-wide value could have been moved by another load or screen. undefined for a store without one.
+  const sessionBaseRevision = () => (typeof store.baseRevision === 'function' ? store.baseRevision() : undefined)
+
   // ---- the edit lock (decision 47) -----------------------------------------------------------
   // One editor at a time. Without a lock service the session may always edit (older callers).
   let leaseMs = null // the lease the service gave at the last (re)acquire: renewal starts at half of it
   let renewing = false
   const lockStatus = () => (lockService ? view.lock.status : 'held')
-  const canEditNow = () => lockStatus() === 'held'
+  const accessIsOk = () => view.access.status === ACCESS_STATUS.ok
+  const canEditNow = () => lockStatus() === 'held' && accessIsOk()
 
   function setLock(patch) {
     if (lockService) setView({ lock: { ...view.lock, ...patch } })
@@ -276,16 +352,16 @@ export function createReviewSession({
       }
       setLock({ status: 'readOnly', holderName: outcome.lock.holderName, expiresAt: outcome.lock.expiresAt })
       return { ok: false, code: SESSION_ERROR.lockNotHeld }
-    } catch {
+    } catch (error) {
       // The lock service could not be reached: nothing may be edited without it.
       setLock({ status: 'lost', holderName: null, expiresAt: null })
-      return { ok: false, code: SESSION_ERROR.lockNotHeld }
+      return { ok: false, code: SESSION_ERROR.lockNotHeld, error }
     }
   }
 
   // Edits keep the lock alive; it is renewed when half of the lease is gone (the lease itself is the service's).
   async function renewLockIfNeeded() {
-    if (!lockService || renewing || lockStatus() !== 'held' || leaseMs === null) return
+    if (!lockService || renewing || lockStatus() !== 'held' || leaseMs === null || !accessIsOk()) return
     const remaining = new Date(view.lock.expiresAt).getTime() - now().getTime()
     if (remaining > leaseMs / 2) return
     renewing = true
@@ -357,6 +433,19 @@ export function createReviewSession({
     }
   }
 
+  // A server that OWNS the candidate, the accepted-result history and the attempt log (the HTTP document service) has to be told
+  // what the user decided (decision 40). It never blocks or fails the user's action: the content on screen is already decided
+  // and is saved by the normal save; an undelivered decision is retried by the store. The development store keeps this
+  // bookkeeping itself (updateMeta above) and has no such method.
+  function reportCandidateDecision(pageNumber, attempt, decision) {
+    if (typeof store.decideCandidate !== 'function') return
+    try {
+      Promise.resolve(store.decideCandidate({ pageNumber, attempt, decision })).catch(() => {})
+    } catch {
+      // Bookkeeping only.
+    }
+  }
+
   function clearStoredCandidate(pageNumber) {
     if (typeof store.updateMeta !== 'function' || typeof store.peek !== 'function') return
     const stored = store.peek(record.id)?.candidates ?? {}
@@ -378,6 +467,7 @@ export function createReviewSession({
   }
 
   const startedAtOf = new Map() // pageNumber -> when the running attempt started
+  const interruptedPages = new Set() // pages whose wait ended because authentication ended (Decision 51)
 
   function recordAttempt(pageNumber, attempt, outcome, extra) {
     const list = view.attempts[pageNumber] ?? []
@@ -418,6 +508,7 @@ export function createReviewSession({
   // ---- processing (through the queue port) -------------------------------------------------------
   async function processPage(pageNumber) {
     if (!getPage(pageNumber) || controllers.has(pageNumber) || isApproved() || view.approvalPending || closed) return { ok: false }
+    if (!accessIsOk()) return { ok: false, code: SESSION_ERROR.accessSuspended }
     if (!canEditNow()) return { ok: false, code: SESSION_ERROR.lockNotHeld }
     commitPendingEdits()
     if (lockService) {
@@ -429,7 +520,7 @@ export function createReviewSession({
       if (controllers.has(pageNumber) || closed) return { ok: false }
     }
     const attempt = nextAttempt(pageNumber)
-    return runExtraction(pageNumber, attempt, (signal) => processing.extractPage({ documentId: record.id, pageNumber, attempt, signal }))
+    return runExtraction(pageNumber, attempt, (signal) => processing.extractPage({ documentId: record.id, pageNumber, attempt, signal, baseRevision: sessionBaseRevision() }))
   }
 
   // Waits for a page the queue was already working on when this session opened.
@@ -465,6 +556,33 @@ export function createReviewSession({
       statusBeforeProcessing.delete(pageNumber)
     }
     if (closed || controller.signal.aborted || !isCurrentRun) return { ok: false }
+    // Authentication ended while the page was being waited for (Decision 51): that is NOT a processing failure. The server's job is
+    // untouched; this session stops waiting, keeps the content and status it had and looks for the job again once access is
+    // restored (see resumeAfterAuth). No attempt is recorded and the page is not marked failed.
+    if (outcome.error?.code === 'unauthenticated' || !accessIsOk()) {
+      interruptedPages.add(pageNumber)
+      applyToEditor({ type: ACTION.pageProcessingStatusSet, pageNumber, status: previousStatus, errorCode: previousErrorCode })
+      setView({ processingPages: [...controllers.keys()] })
+      return { ok: false, code: SESSION_ERROR.accessSuspended }
+    }
+    // The wait ENDED (the frontend's limit), which says nothing about the server's job: it is not cancelled and not failed. No failed
+    // attempt, no failed page: the content and status stay as they were and the user is told that the result may still arrive.
+    if (outcome.error?.code === WORKFLOW_ERROR.processingWaitTimedOut) {
+      applyToEditor({ type: ACTION.pageProcessingStatusSet, pageNumber, status: previousStatus, errorCode: previousErrorCode })
+      setView({ processingPages: [...controllers.keys()] })
+      setNotice(pageNumber, { code: 'reprocessWaitTimedOut' })
+      return { ok: false, code: WORKFLOW_ERROR.processingWaitTimedOut }
+    }
+    // LOST CONTACT with the server while following the job (M-1): the bounded retries ran out, or the request itself got no answer. That says
+    // nothing about the job: no failed attempt is recorded, the page is NOT marked failed (so no false failed state is ever saved), its content and
+    // status stay as they were and the user is told that the result may still arrive. The server's job is untouched, and the next request for
+    // the page looks for it first, so no duplicate job is created.
+    if (outcome.error?.code === WORKFLOW_ERROR.processingStatusUnavailable || outcome.error?.code === 'network') {
+      applyToEditor({ type: ACTION.pageProcessingStatusSet, pageNumber, status: previousStatus, errorCode: previousErrorCode })
+      setView({ processingPages: [...controllers.keys()] })
+      setNotice(pageNumber, { code: 'reprocessConnectionLost' })
+      return { ok: false, code: WORKFLOW_ERROR.processingStatusUnavailable }
+    }
     // Only a run that really finished uses up its attempt number.
     attemptCounts[pageNumber] = attempt
     setView({ processingPages: [...controllers.keys()] })
@@ -507,7 +625,10 @@ export function createReviewSession({
     if (hasContent) {
       // Never replace existing content automatically: keep the (validated) candidate for comparison.
       applyToEditor({ type: ACTION.pageProcessingStatusSet, pageNumber, status: previousStatus, errorCode: previousErrorCode })
-      const candidate = { attempt, elements, receivedAt: now().toISOString() }
+      // The attempt number is the one the SERVICE reports for this result when it reports one (a server numbers the attempts
+      // itself: accepting or rejecting the candidate must name ITS number, not the session's guess).
+      const reportedAttempt = Number.isInteger(outcome.result?.attempt) ? outcome.result.attempt : attempt
+      const candidate = { attempt: reportedAttempt, elements, receivedAt: now().toISOString() }
       setView({ candidates: { ...view.candidates, [pageNumber]: candidate } })
       persistCandidate(pageNumber, candidate)
       recordAttempt(pageNumber, attempt, 'awaitingDecision')
@@ -548,6 +669,7 @@ export function createReviewSession({
       if (!action || !PUBLIC_ACTIONS.has(action.type)) return { ok: false, code: SESSION_ERROR.actionNotAllowed }
       const changesContent = CONTENT_ACTIONS.has(action.type) || HISTORY_ACTIONS.has(action.type) || action.type === ACTION.pageReviewConfirmed
       if (changesContent) {
+        if (!accessIsOk()) return { ok: false, code: SESSION_ERROR.accessSuspended }
         if (!canEditDocument({ approvalStatus: view.approvalStatus })) return { ok: false, code: SESSION_ERROR.documentApproved }
         // While an approval request is in flight the document must not change, or the
         // approval could cover content nobody reviewed.
@@ -588,6 +710,7 @@ export function createReviewSession({
     acceptCandidate(pageNumber) {
       const candidate = view.candidates[pageNumber]
       if (!candidate || isApproved()) return { ok: false, code: SESSION_ERROR.actionNotAllowed }
+      if (!accessIsOk()) return { ok: false, code: SESSION_ERROR.accessSuspended }
       if (view.approvalPending) return { ok: false, code: SESSION_ERROR.approvalPending }
       // A run that is still going would overwrite the result of this acceptance
       // (it restores the status it started from) and replace this candidate.
@@ -608,6 +731,7 @@ export function createReviewSession({
       recordAttempt(pageNumber, candidate.attempt, 'accepted')
       // The accepted result is kept in full, the earlier ones too (decision 40).
       persistAcceptedResult(pageNumber, candidate.attempt, candidate.elements)
+      reportCandidateDecision(pageNumber, candidate.attempt, 'accepted')
       return { ok: true }
     },
 
@@ -615,9 +739,11 @@ export function createReviewSession({
     discardCandidate(pageNumber) {
       const candidate = view.candidates[pageNumber]
       if (!candidate) return { ok: false, code: SESSION_ERROR.actionNotAllowed }
+      if (!accessIsOk()) return { ok: false, code: SESSION_ERROR.accessSuspended }
       // A rejected result is dropped for good: only the fact that it was rejected stays (decision 40).
       removeCandidate(pageNumber)
       recordAttempt(pageNumber, candidate.attempt, 'discarded')
+      reportCandidateDecision(pageNumber, candidate.attempt, 'rejected')
       return { ok: true }
     },
 
@@ -697,13 +823,14 @@ export function createReviewSession({
     // the store, so reopening the document finds it approved (`persisted` says
     // whether that write succeeded; the service's acknowledgement is what counts).
     async requestApproval() {
+      if (!accessIsOk()) return { ok: false, code: SESSION_ERROR.accessSuspended }
       if (view.approvalPending) return { ok: false, code: SESSION_ERROR.approvalPending }
       const eligibility = session.getApprovalEligibility()
       if (!eligibility.eligible) return { ok: false, code: SESSION_ERROR.notEligible, blockers: eligibility.blockers }
 
       setView({ approvalPending: true })
       try {
-        await approvalService.requestDocumentApproval(record.id)
+        await approvalService.requestDocumentApproval(record.id, { baseRevision: sessionBaseRevision() })
       } catch (error) {
         setView({ approvalPending: false })
         if (error?.code === WORKFLOW_ERROR.lockHeld || error?.code === WORKFLOW_ERROR.lockLost) applyLockLoss(error)
@@ -729,6 +856,7 @@ export function createReviewSession({
     },
 
     async requestNewVersion() {
+      if (!accessIsOk()) return { ok: false, code: SESSION_ERROR.accessSuspended }
       if (!session.canCreateNewVersion()) return { ok: false, code: SESSION_ERROR.noPermission }
       try {
         await approvalService.requestNewEditableVersion(record.id)
@@ -753,9 +881,113 @@ export function createReviewSession({
     // "Start editing" after another editor left or this user's lock ended: takes the lock again and
     // retries a save that was refused because of it. Saved work is untouched.
     async requestEditLock() {
+      if (!accessIsOk()) return { ok: false, code: SESSION_ERROR.accessSuspended }
       const outcome = await acquireLock()
       if (outcome.ok) autosave.retry()
       return outcome
+    },
+
+    // ---- expired authentication (Decision 51) ---------------------------------------------------------
+    // The auth layer calls these through the unsaved-work registry (state/auth/unsavedWork.js). The edits stay in THIS session's memory
+    // and nowhere else; none of these methods exposes, stores or logs content.
+
+    // Authentication ended: text typed but not yet committed is committed to the document first (the screen is about to be hidden
+    // and unmounted), then every protected operation is refused until access is restored.
+    suspendForAuth() {
+      if (closed || !accessIsOk()) return
+      commitPendingEdits()
+      setView({ access: { status: ACCESS_STATUS.suspended, reason: null } })
+    },
+
+    // The same user signed in again. Re-checks, in this order: identity, permissions (role), the document's visibility, the edit
+    // lock (taken FIRST, so nobody can write between the checks below and the next save), and the revision. It changes nothing
+    // about the edits and never saves. Resolves { ok: true } or { ok: false, reason, canViewReadOnly }.
+    async revalidateAccess({ user }) {
+      const fail = (reason, extra = {}) => ({ ok: false, reason, ...extra })
+      if (userId !== undefined && user?.id !== userId) return fail(REVALIDATION_REASON.identityMismatch)
+      if (user?.role !== view.role) return fail(REVALIDATION_REASON.permissionsChanged)
+      let summary = null
+      if (accessCheck) {
+        try {
+          summary = await accessCheck({ user })
+        } catch (error) {
+          return fail(revalidationReasonOf(error))
+        }
+        if (!summary || !canViewDocument({ role: user.role, userId: user.id, ownerId: summary.ownerId })) return fail(REVALIDATION_REASON.accessLost)
+      }
+      let lockTakenHere = false
+      if (lockService && !isApproved()) {
+        const outcome = await acquireLock()
+        if (outcome.ok) lockTakenHere = true
+        if (!outcome.ok) {
+          if (outcome.error) {
+            const reason = revalidationReasonOf(outcome.error)
+            return fail(reason === REVALIDATION_REASON.unknown ? REVALIDATION_REASON.lockLost : reason, { canViewReadOnly: reason === REVALIDATION_REASON.unknown })
+          }
+          return fail(view.lock.status === 'readOnly' ? REVALIDATION_REASON.lockHeld : REVALIDATION_REASON.lockLost, { canViewReadOnly: true })
+        }
+      }
+      // The server holds newer content than these edits were made on: saving would overwrite it. Nothing is saved; the server also
+      // refuses such a write (revisionConflict), this just says so BEFORE the user is let back in.
+      const base = typeof store.baseRevision === 'function' ? store.baseRevision() : null
+      if (summary && Number.isInteger(base) && Number.isInteger(summary.revision) && summary.revision > base) {
+        // The check FAILED after this session took the document's lock (L-4): nothing may be edited or saved, so holding the lock would only block
+        // the other editor until the lease runs out. It is released (the call is made only because THIS user was granted it; the server never lets
+        // anybody release another user's lock). The preserved edits stay in memory and visible read-only; a later check takes the lock again.
+        if (lockTakenHere) {
+          lockService.release(record.id).catch(() => {})
+          setLock({ status: 'available', holderName: null, expiresAt: null })
+        }
+        return fail(REVALIDATION_REASON.revisionConflict, { canViewReadOnly: true })
+      }
+      return { ok: true }
+    },
+
+    // Everything was revalidated: editing is allowed again and a save that could not be made is retried (never an overwrite: the
+    // store still sends the revision the edits were made on). Pages whose wait was interrupted are looked for again.
+    resumeAfterAuth() {
+      if (closed) return
+      setView({ access: { status: ACCESS_STATUS.ok, reason: null } })
+      autosave.retry()
+      if (typeof processing.prepare === 'function' && interruptedPages.size > 0) {
+        const pages = [...interruptedPages]
+        interruptedPages.clear()
+        Promise.resolve(processing.prepare(record.id))
+          .catch(() => {})
+          .then(() => {
+            if (closed) return
+            const active = processing.getActivePages?.(record.id) ?? []
+            for (const pageNumber of pages) {
+              const job = active.find((entry) => entry.pageNumber === pageNumber)
+              const waiting = job ? processing.adopt?.({ documentId: record.id, pageNumber }) : null
+              if (waiting && getPage(pageNumber) && !controllers.has(pageNumber)) adoptRun(pageNumber, job.attempt ?? nextAttempt(pageNumber), waiting)
+              else setNotice(pageNumber, { code: 'reprocessInterrupted' })
+            }
+          })
+      }
+    },
+
+    // The user chose to look at the preserved edits although they could not be revalidated: read-only, nothing is saved.
+    blockAccess(reason) {
+      if (closed) return
+      setView({ access: { status: ACCESS_STATUS.blocked, reason } })
+    },
+
+    // From the read-only view: checks again (the other editor left, the connection is back ...). Resumes on success; otherwise the
+    // reason is updated. The caller passes the CURRENT signed-in user.
+    async recoverAccess({ user }) {
+      if (view.access.status !== ACCESS_STATUS.blocked) return { ok: accessIsOk() }
+      const outcome = await session.revalidateAccess({ user })
+      if (outcome.ok) session.resumeAfterAuth()
+      else setView({ access: { status: ACCESS_STATUS.blocked, reason: outcome.reason } })
+      return outcome
+    },
+
+    // The user explicitly gave the unsaved edits up (signed out). Nothing more is ever sent for them.
+    discardUnsaved() {
+      autosave.dispose()
+      pendingFlushers.clear()
+      setView({ access: { status: ACCESS_STATUS.blocked, reason: 'discarded' }, hasEdits: false, uncommittedCount: 0 })
     },
 
     // Starts the session: the first page opens like any other (a pending page is
@@ -769,6 +1001,7 @@ export function createReviewSession({
       if (recoveryPending) {
         recoveryPending = false
         autosave.markDirty()
+        for (const page of view.editor.document.pages) reportServerPageState(page.pageNumber)
       }
       watchLock()
       if (lockService) {

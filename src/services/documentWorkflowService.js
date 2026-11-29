@@ -17,19 +17,22 @@
 //   pageProcessing           the port the review session uses to (re)process ONE page; see PageProcessingPort below
 //
 // PageProcessingPort (what a review session needs; the mock queue and the later real service implement it):
-//   extractPage({ documentId, pageNumber, attempt, signal }) -> Promise<{ elements, attempt }>   queued FIFO
+//   extractPage({ documentId, pageNumber, attempt, signal, baseRevision }) -> Promise<{ elements, attempt }>   queued FIFO; `baseRevision` is the
+//                                            revision of the content of the session that asks (its own validated base, L-3)
 //   survivesSessionClose   true when closing the review screen must NOT cancel the work (decision 2)
 //   detach({ documentId, pageNumber })       the session was closed: the service finishes the job itself
 //   getActivePages(documentId)               pages that are still being processed (for a reopened session)
 //   adopt({ documentId, pageNumber })        a reopened session waits for such a page again
+//   reset()                                  (optional) the user changed or signed out: every wait is stopped, every remembered job forgotten
 //
-// REPLACEABLE: screens only know this interface. NOT CONNECTED TO A BACKEND YET: endpoints and schemas
-// are not agreed, so the production service only reports "not connected" and never invents data.
+// REPLACEABLE: screens only know this interface. In 'http' mode the service is the HTTP adapter (httpWorkflowServices.js)
+// over the PROPOSED endpoints (not agreed with the backend); it never invents data and never falls back to a simulation.
 // Development builds use a simulation (src/dev/), reachable only through the `import.meta.env.DEV` branch
 // below, which production builds remove. Real durability, restart recovery, concurrency and every
 // permission and limit check belong to the backend (Batch E).
 
 import { createMockDocumentWorkflowService } from '../dev/mockDocumentWorkflowService.js'
+import { createHttpDocumentWorkflowService } from './httpWorkflowServices.js'
 import { getServiceMode, SERVICE_MODE } from './serviceMode.js'
 import { createNotConnectedService, SYSTEM_ERROR, SystemError } from './systemErrors.js'
 
@@ -57,7 +60,7 @@ export const NOT_CONNECTED_WORKFLOW = Object.freeze({
 export function createDocumentWorkflowService() {
   // The simulated queue holds a document in "Pending" for a moment after its turn, so the state can be seen.
   if (getServiceMode() === SERVICE_MODE.mock && import.meta.env?.DEV) return createMockDocumentWorkflowService({ engineOptions: { startDelayMs: 600 } })
-  return NOT_CONNECTED_WORKFLOW
+  return createHttpDocumentWorkflowService() // no service-wide revision: the review session passes its own validated base revision with each request (L-3)
 }
 
 export const documentWorkflowService = createDocumentWorkflowService()

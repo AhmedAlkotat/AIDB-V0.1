@@ -307,7 +307,8 @@ describe('HTTP adapter', () => {
   })
 
   describe('the session store: writes with lost-update protection', () => {
-    const pageOf = (n) => ({ id: `p${n}`, pageNumber: n, elements: [] })
+    // A valid SAVE REQUEST page (M-2): id, pageNumber, review and elements - the adapter refuses anything else before it is sent.
+    const pageOf = (n) => ({ id: `p${n}`, pageNumber: n, review: { status: 'notReviewed', confirmedAt: null }, elements: [] })
     const snapshot = makeSnapshot({ selectedPages: [1, 2], totalPages: 2 })
     const documentRoute = (revision) => ({ summary: summaryDto('d1', revision), snapshot, revision, candidates: {} })
 

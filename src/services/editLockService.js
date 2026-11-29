@@ -15,10 +15,12 @@
 // NOT decided here: the service decides the lease and returns `expiresAt`; the interface only renews when
 // that time is getting close.
 //
-// REPLACEABLE and NOT CONNECTED TO A BACKEND YET: the production service refuses ("not connected"). Development
+// REPLACEABLE. In 'http' mode the service is the HTTP adapter (httpWorkflowServices.js) over the PROPOSED lock endpoints
+// (not agreed with the backend; the lease is the SERVER's, Q-C1). Development
 // builds use a simulation (src/dev/mockEditLockService.js) reachable only through the `import.meta.env.DEV` branch.
 
 import { createMockEditLockService } from '../dev/mockEditLockService.js'
+import { createHttpEditLockService } from './httpWorkflowServices.js'
 import { getServiceMode, SERVICE_MODE } from './serviceMode.js'
 import { createNotConnectedService, SYSTEM_ERROR, SystemError } from './systemErrors.js'
 
@@ -31,7 +33,7 @@ export const NOT_CONNECTED_EDIT_LOCK = Object.freeze({
 
 export function createEditLockService() {
   if (getServiceMode() === SERVICE_MODE.mock && import.meta.env?.DEV) return createMockEditLockService()
-  return NOT_CONNECTED_EDIT_LOCK
+  return createHttpEditLockService()
 }
 
 export const editLockService = createEditLockService()

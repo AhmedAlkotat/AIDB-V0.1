@@ -7,6 +7,7 @@
 // the canvas is capped to a maximum number of pixels. Rotation and zoom are
 // DISPLAY ONLY: the file is never modified.
 
+import { getPdfjsAssetOptions } from './pdfjsAssets.js'
 import { loadPdfjs } from './pdfMetadataService.js'
 
 const MAX_CANVAS_PIXELS = 16_000_000
@@ -43,7 +44,12 @@ export async function openPdfDocument(file) {
   try {
     const pdfjs = await loadPdfjs()
     const data = new Uint8Array(await file.arrayBuffer())
-    task = pdfjs.getDocument({ data, useWasm: false, enableXfa: false })
+    // Character maps, standard-font substitutes and the JBIG2 / JPEG 2000 decoders come from THIS application (public/pdfjs, see
+    // pdfjsAssets.js): the viewer never reaches for the Internet. `useWasm: false` keeps WebAssembly (and its CSP needs) out.
+    // L-7: nothing in an untrusted PDF may be evaluated as code. `isEvalSupported: false` is PDF.js's own switch for that; the installed version (6.5.438)
+    // no longer contains any dynamic code evaluation (tests/pdfAssets.test.js scans the shipped worker for `eval` / `new Function`), so the option is
+    // a harmless guard against a future or downgraded build. Scripting (`enableScripting`) and XFA stay off.
+    task = pdfjs.getDocument({ data, useWasm: false, enableXfa: false, isEvalSupported: false, ...getPdfjsAssetOptions() })
     pdf = await task.promise
   } catch (error) {
     task?.destroy()

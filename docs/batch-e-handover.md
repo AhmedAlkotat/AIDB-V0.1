@@ -1,5 +1,10 @@
 # Handover for Batch E — real backend and AI integration
 
+> **History.** This is the Batch E *Wave 1* handover. It is **superseded** for the Backend by [backend-integration-handover.md](backend-integration-handover.md), for the AI by
+> [ai-integration-handover.md](ai-integration-handover.md), and for requirement coverage by [requirements-traceability.md](requirements-traceability.md) (all **51** decisions). Its §6 limitations that
+> mention "no cross-tab logout" and "a 401 ends the session without the unsaved-work prompt" are out of date (cross-tab logout and Decision 51 are implemented), as is the
+> missing PDF.js CMap/font data (shipped under `public/pdfjs`).
+
 Project: **AIDP** (Arabic Intelligent Document Processing). React 19 + Vite + React Router 7, Arabic RTL (default) and
 English LTR. Requirements authority: the **50 approved decisions** (`AIDP_50_Decisions.pdf`). Batches A–D and Tasks 1–2
 are finished **on the frontend against development simulations**. Batch E connects them to the real FastAPI/PostgreSQL
@@ -94,6 +99,7 @@ accepted for frontend closure only.
 * Provisional defaults (clarification 7) are not deployment values; username 3–64 chars and password ≥ 8 are also provisional.
 * Admin role label is "مدير المؤسسة" / "Organization Administrator" (the decisions say "Admin"/"المدير"): wording not confirmed.
 * English dictionary is complete; demo document names and mock data are Arabic.
+* **Update (Batch E Wave 2):** the cache conflict below is fixed (`vite.cache.js`: every test process has its own cache), so a dev server may run during `npm test`; every service now has an HTTP adapter (`docs/batch-e-wave-2.md`). Run `npm test` from PowerShell. The original note follows.
 * **Environment:** `start_AIDP.bat` (Vite on port 5173 in the project folder) makes the SSR UI tests fail with "Invalid hook call"
   (also on Batch C code). Stop it before `npm test`, or run the suite from a copy of the project outside the folder. Browser checks need
   `npm run dev -- --port 5199`, never concurrently with `npm test`. A separate Vite `cacheDir` for the tests would fix it permanently

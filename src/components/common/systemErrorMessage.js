@@ -1,6 +1,7 @@
-// The text for a failed load or action (a SYSTEM_ERROR code; anything else reads as unknown).
-// `t` is the translate function.
-export function systemErrorMessage(t, code) {
-  const known = ['forbidden', 'notFound', 'invalidInput', 'blocked', 'notConnected', 'unauthenticated', 'network']
-  return t(`systemErrors.${known.includes(code) ? code : 'unknown'}`)
+import { errorTextKey } from './errorText.js'
+
+// The text for a failed load or action (any error code the services produce; an unknown one reads as "unexpected error").
+// `t` is the translate function. See errorText.js.
+export function systemErrorMessage(t, code, params) {
+  return t(errorTextKey(code, 'systemErrors.unknown'), params)
 }

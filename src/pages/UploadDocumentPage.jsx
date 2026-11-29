@@ -13,6 +13,7 @@ import { useFileSizeFormatter } from '../hooks/useFileSizeFormatter.js'
 import { useObjectUrl } from '../hooks/useObjectUrl.js'
 import { PDF_PAGE_COUNT_STATUS, usePdfPageCount } from '../hooks/usePdfPageCount.js'
 import { useTranslation } from '../hooks/useTranslation.js'
+import { mockKey } from '../i18n/modeKey.js'
 import { useUploadLimits } from '../hooks/useUploadLimits.js'
 import { ROUTES } from '../routes/paths.js'
 import { createProcessingRequest } from '../services/documentProcessingService.js'
@@ -356,7 +357,7 @@ export default function UploadDocumentPage({ workflow = documentWorkflowService,
                   <Icon name="sparkles" size={20} />
                   <div>
                     <p className="upload-note__title">{t('upload.autoClassify.title')}</p>
-                    <p className="upload-note__text">{t('upload.autoClassify.text')}</p>
+                    <p className="upload-note__text">{t(mockKey('upload.autoClassify.text', workflow.isMock))}</p>
                   </div>
                 </div>
               </section>
