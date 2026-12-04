@@ -25,7 +25,7 @@ Pattern for every backend-backed capability: `services/xService.js` exports the 
 `dev/mockContext.js`, `mockAccountStore.js` (sessionStorage) and `mockSystemState.js` (sessionStorage).
 
 Key constraints: **no real backend, no AI, no persistence.** Documents live in `services/documentStore.js`
-(in-memory, `isDurable: false`, wiped on sign-out/reload); every mock screen is labelled as simulated.
+(in-memory, `isDurable: false`; the development simulation mirrors it into the tab's `sessionStorage` so a reload keeps saved work; wiped on sign-out and tab close); every mock screen is labelled as simulated.
 
 ## 2. Status
 
@@ -74,7 +74,7 @@ Commits on `main`: `31b8d97` (A), `9692533` (B), Batch C is the commit that cont
 
 ## 5. Known limitations (current)
 
-- Nothing is durable: documents, the recycle bin and mock accounts are lost on reload (documents) or tab close (mocks).
+- Nothing is durable: documents, the recycle bin and mock accounts are lost on tab close or sign-out (a reload of the same tab keeps the saved documents; the mock accounts already did).
 - Production builds cannot sign in or use any admin service ("not connected").
 - Frontend role checks are UI shaping only. Sessions: a 401 ends the session without the unsaved-work prompt;
   no cross-tab logout; the JWT storage strategy and the real API contract are **not agreed**.

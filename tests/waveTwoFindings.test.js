@@ -77,7 +77,7 @@ describe('L3 — the development simulation supports every sort the contract nam
     return store.create({ id, name, snapshot: makeSnapshot(), ownerId: 'u1', workflow: { phase: 'completed' } })
   }
   const actor = { id: 'u1', role: 'employee' }
-  const service = createMockDocumentService({ context: { currentActor: () => actor, documents: store }, store, seed: () => {} })
+  const service = createMockDocumentService({ context: { currentActor: () => actor, documents: store, hasGuestMarker: () => false }, store, seed: () => {} })
 
   test('uploadedAt_desc (default), uploadedAt_asc and name_asc', async () => {
     store.reset()

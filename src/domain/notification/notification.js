@@ -29,7 +29,8 @@ export const ADMIN_NOTIFICATION_TYPES = Object.freeze([
 export function canSeeNotification(user, notification) {
   if (!user) return false
   if (user.role === USER_ROLES.orgAdmin) return true
-  if (user.role !== USER_ROLES.employee) return false
+  // A guest sees only the document notifications of their own session's documents (never an institutional one).
+  if (user.role !== USER_ROLES.employee && user.role !== USER_ROLES.guest) return false
   if (!DOCUMENT_NOTIFICATION_TYPES.includes(notification.type)) return false
   return notification.ownerId !== null && notification.ownerId !== undefined && notification.ownerId === user.id
 }

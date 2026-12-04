@@ -36,10 +36,17 @@
   padding: 24px;
 }
 
+/* The horizontal logo carries its own light paper colour: the band takes that colour so the artwork blends in unchanged. */
 .auth-card__brand {
+  display: flex;
+  justify-content: center;
   padding: 20px 24px;
-  background: var(--color-navy);
-  color: #fff;
+  background: var(--color-logo-paper);
+  border-block-end: 1px solid var(--color-border);
+}
+
+.auth-card__brand .brand-logo--full {
+  max-inline-size: 280px;
 }
 
 .auth-card__body {
@@ -199,4 +206,49 @@
 
 .app-shell[hidden] {
   display: none !important;
+}
+
+/* Batch 2: the guest demonstration entry on the login page (clearly apart from the institutional sign-in form). */
+.auth-guest {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-block-start: 4px;
+}
+
+.auth-guest__divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 0.85rem;
+}
+
+.auth-guest__divider::before,
+.auth-guest__divider::after {
+  content: '';
+  flex: 1;
+  border-block-start: 1px solid var(--color-border);
+}
+
+.auth-guest__title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--color-navy);
+}
+
+.auth-guest__note {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 0.88rem;
+}
+
+.auth-guest__action {
+  inline-size: 100%;
+  justify-content: center;
 }

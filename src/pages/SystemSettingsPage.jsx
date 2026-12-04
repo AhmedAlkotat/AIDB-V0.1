@@ -40,6 +40,11 @@ const FIELDS = {
     { name: 'localPath', type: 'text' },
     { name: 'externalPath', type: 'text' },
   ],
+  guest: [
+    { name: 'enabled', type: 'checkbox' },
+    { name: 'sessionMinutes', type: 'number', disabledWhen: (values) => !values.enabled },
+    { name: 'maxDocuments', type: 'number', disabledWhen: (values) => !values.enabled },
+  ],
   storage: [
     { name: 'warningPercent', type: 'number' },
     { name: 'criticalPercent', type: 'number' },
@@ -78,6 +83,7 @@ export default function SystemSettingsPage({ service = settingsService }) {
             </SettingsSection>
             <SettingsSection section="backups" initial={data.backups} fields={FIELDS.backups} service={service} />
             <SettingsSection section="storage" initial={data.storage} fields={FIELDS.storage} service={service} />
+            <SettingsSection section="guest" initial={data.guest} fields={FIELDS.guest} service={service} />
           </>
         )}
       </ResourceState>

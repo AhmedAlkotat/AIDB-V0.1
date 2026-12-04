@@ -3,18 +3,15 @@
 // dialog is open changes nothing. History writes are counted by wrapping
 // history.pushState / replaceState.
 
-import { openReview, runChecks, BASE_URL } from './harness.mjs'
+import { blockSelector, openReview, replaceText, runChecks, BASE_URL } from './harness.mjs'
 import { sleep } from './cdp.mjs'
 
-const typeIn = async (page, index, text) => {
-  await page.eval(`(() => { const el = document.querySelectorAll('.element-card .editor-input')[${index}]; el.focus(); el.select() })()`)
-  await page.type(text)
-}
+const typeIn = (page, index, text) => replaceText(page, blockSelector(index), text)
 
 await runChecks('Navigation guard (P3)', async ({ browser, check }) => {
   const page = await browser.newPage({ width: 1280, height: 900 })
   await openReview(page, { width: 1280, height: 900 })
-  await page.waitFor(`document.querySelectorAll('.element-card').length >= 3`, { timeout: 15000 })
+  await page.waitFor(`document.querySelectorAll('.doc-prose > [data-id]').length >= 3`, { timeout: 15000 })
 
   // ---------------------------------------------------------------- P3 (navigation guard)
   await page.eval(`window.__pushes = 0; const push = history.pushState.bind(history); history.pushState = (...a) => { window.__pushes += 1; return push(...a) }; const rep = history.replaceState.bind(history); history.replaceState = (...a) => { window.__pushes += 1; return rep(...a) }`)
@@ -29,7 +26,7 @@ await runChecks('Navigation guard (P3)', async ({ browser, check }) => {
   // A running extraction no longer blocks leaving (decision 2: processing goes on in the background); a result
   // waiting for the user's decision still does, so the user is asked: stay, then leave.
   await page.goto(`${BASE_URL}/corrections/review/demo-review-8-pages`)
-  await page.waitFor(`document.querySelectorAll('.element-card').length >= 1`, { timeout: 15000 })
+  await page.waitFor(`document.querySelectorAll('.doc-prose > [data-id]').length >= 1`, { timeout: 15000 })
   await page.waitFor(`document.querySelector('[data-lock=held]')`, { timeout: 5000 })
   await page.eval(`window.__pushes = 0; const push = history.pushState.bind(history); history.pushState = (...a) => { window.__pushes += 1; return push(...a) }; const rep = history.replaceState.bind(history); history.replaceState = (...a) => { window.__pushes += 1; return rep(...a) }`)
   await page.click('.processing .button--secondary') // re-extract

@@ -15,6 +15,7 @@ import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
 import { launchBrowser, sleep } from './cdp.mjs'
+import { typeInFirstBlock } from './harness.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const root = join(here, '..', '..')
@@ -147,28 +148,28 @@ try {
 
   // ------------------------------------------------------------------ the review screen in HTTP mode (loading, editing, saving)
   await page.goto(`${WEB}/corrections/review/fx-ready`)
-  await page.waitFor(`document.querySelector('.element-card')`, { timeout: 25000 })
-  check('the review screen loads the document from the server (HTTP mode)', (await count(page, '.element-card')) >= 1)
+  await page.waitFor(`document.querySelector('.doc-prose > [data-id]')`, { timeout: 25000 })
+  check('the review screen loads the document from the server (HTTP mode)', (await count(page, '.doc-prose > [data-id]')) >= 1)
   await page.waitFor(`!document.querySelector('.lock-banner--readOnly') && !document.querySelector('.editor-notice')`, { timeout: 10000 }).catch(() => {})
   check('the edit lock was granted by the server (the editor is editable)', !(await exists(page, '.editor-notice')))
   // H-1: a REAL service never calls its operations a simulation, a demonstration or "this stage" (the approval note, the processing panel, the header).
   const SIMULATION_TEXT = /محاكاة|تجريبي|تجريبية|بيانات تجريبية|هذه المرحلة|simulat|\(demo\)/i
   // The text of the SCREEN (headings, notes, buttons), not of the DOCUMENT: the contract server's fixture content itself says "نص تجريبي".
-  const reviewText = await page.eval(`(() => { const clone = document.querySelector('.review-page').cloneNode(true); clone.querySelectorAll('.element-card, .json-preview, .original-viewer, textarea, input').forEach((node) => node.remove()); return clone.textContent })()`)
+  const reviewText = await page.eval(`(() => { const clone = document.querySelector('.review-page').cloneNode(true); clone.querySelectorAll('.doc-prose, .json-preview, .original-viewer, textarea, input').forEach((node) => node.remove()); return clone.textContent })()`)
   check('H-1: the review screen says nothing about a simulation, a demo or "this stage" in HTTP mode (approval note, processing panel, save status)', !SIMULATION_TEXT.test(reviewText ?? ''), (reviewText ?? '').match(SIMULATION_TEXT)?.[0])
   check('H-1: the approval panel says the SERVER records the approval', (await text(page, '.approval-panel')).includes('يسجّل الخادم الاعتماد'))
-  const paragraphInput = `.element-card--paragraph textarea, .element-card textarea`
+  const paragraphInput = '.doc-prose > [data-id]:nth-child(1)'
   await page.waitFor(`document.querySelector(${JSON.stringify(paragraphInput)})`, { timeout: 15000 })
-  await typeInto(page, paragraphInput, 'نص معدل من المتصفح في وضع HTTP')
+  await typeInFirstBlock(page, 'نص معدل من المتصفح في وضع HTTP')
   await page.click('.save-status__draft')
   await page.waitFor(`document.querySelector('.save-status--saved')`, { timeout: 15000 })
   check('Save draft stores the edit on the server and confirms it', await exists(page, '[data-save-confirmation=draft]'))
   await page.goto(`${WEB}/corrections/review/fx-ready`)
   await page.waitFor(`document.querySelector(${JSON.stringify(paragraphInput)})`, { timeout: 25000 })
-  check('after a reload the edit is still there (it was really stored by the server)', (await page.eval(`document.querySelector(${JSON.stringify(paragraphInput)}).value`)) === 'نص معدل من المتصفح في وضع HTTP')
+  check('after a reload the edit is still there (it was really stored by the server)', (await page.eval(`document.querySelector(${JSON.stringify(paragraphInput)}).innerText.trim()`)) === 'نص معدل من المتصفح في وضع HTTP')
 
   // ------------------------------------------------------------------ M1 / DECISION 51 in the browser: the session ends while the user has unsaved work
-  await typeInto(page, paragraphInput, 'عمل غير محفوظ عند انتهاء الجلسة')
+  await typeInFirstBlock(page, 'عمل غير محفوظ عند انتهاء الجلسة')
   await control('expire-access-tokens')
   await control('revoke-refresh')
   await page.click('.save-status__draft')
@@ -184,14 +185,14 @@ try {
   await typeInto(page, '.reauth-gate__form input[name=password]', 'fixture-employee')
   await page.click('.reauth-gate__form button[type=submit]')
   await page.waitFor(`!document.querySelector('[data-auth-gate]') && document.querySelector(${JSON.stringify(paragraphInput)})`, { timeout: 25000 })
-  check('M1/D51: the same user signs in again, everything is re-checked and the typed text is back exactly as it was', (await page.eval(`document.querySelector(${JSON.stringify(paragraphInput)}).value`)) === 'عمل غير محفوظ عند انتهاء الجلسة')
+  check('M1/D51: the same user signs in again, everything is re-checked and the typed text is back exactly as it was', (await page.eval(`document.querySelector(${JSON.stringify(paragraphInput)}).innerText.trim()`)) === 'عمل غير محفوظ عند انتهاء الجلسة')
   await page.waitFor(`document.querySelector('.save-status--saved')`, { timeout: 15000 }).catch(() => {})
   await page.click('.save-status__draft')
   await page.waitFor(`document.querySelector('.save-status--saved')`, { timeout: 15000 })
   check('M1/D51: after the re-check the save is retried and succeeds', await exists(page, '.save-status--saved'))
   await page.goto(`${WEB}/corrections/review/fx-ready`)
   await page.waitFor(`document.querySelector(${JSON.stringify(paragraphInput)})`, { timeout: 25000 })
-  check('M1/D51: the server really holds the text typed before the session ended', (await page.eval(`document.querySelector(${JSON.stringify(paragraphInput)}).value`)) === 'عمل غير محفوظ عند انتهاء الجلسة')
+  check('M1/D51: the server really holds the text typed before the session ended', (await page.eval(`document.querySelector(${JSON.stringify(paragraphInput)}).innerText.trim()`)) === 'عمل غير محفوظ عند انتهاء الجلسة')
 
   // ------------------------------------------------------------------ the Admin screens, all in HTTP mode
   await page.click('a.sidebar__logout')

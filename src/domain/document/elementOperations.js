@@ -8,6 +8,7 @@
 
 import { collectElementIds, normalizeOrder } from './elements.js'
 import { ERROR_CODE, fail } from './errors.js'
+import { clampFormat, cleanFormat, findFormatProblems, formatKindOf, textLengths } from './format.js'
 import { generateId as defaultGenerateId } from './ids.js'
 import { ELEMENT_TYPES, HEADING_LEVELS } from './schema.js'
 import { deepEqual, isJsonValue } from './utils.js'
@@ -16,10 +17,10 @@ import { validateElement } from './validation.js'
 // Editable content fields per type. Table content is edited with the table
 // operations below (cell/row/column), never by replacing `rows` wholesale.
 const EDITABLE_FIELDS = {
-  [ELEMENT_TYPES.heading]: ['text', 'level'],
-  [ELEMENT_TYPES.paragraph]: ['text'],
-  [ELEMENT_TYPES.field]: ['key', 'value'],
-  [ELEMENT_TYPES.unclassified]: ['text', 'raw'],
+  [ELEMENT_TYPES.heading]: ['text', 'level', 'format'],
+  [ELEMENT_TYPES.paragraph]: ['text', 'format'],
+  [ELEMENT_TYPES.field]: ['key', 'value', 'format'],
+  [ELEMENT_TYPES.unclassified]: ['text', 'raw', 'format'],
   [ELEMENT_TYPES.table]: [],
 }
 
@@ -68,6 +69,9 @@ function validateFieldValue(type, field, value) {
     case 'raw':
       if (!isJsonValue(value)) fail(ERROR_CODE.invalidContent, 'Raw data must be JSON-compatible (use null for none).', { field })
       break
+    case 'format':
+      // Checked against the text it formats once the whole patch is known (see editElement); `undefined` removes it.
+      break
     default:
       fail(ERROR_CODE.unknownContentField, `Unknown content field "${field}" for ${type}.`, { field })
   }
@@ -93,6 +97,26 @@ export function editElement(elements, id, patch) {
     validateFieldValue(element.type, field, value)
   }
   const content = { ...element.content, ...patch }
+  // Optional formatting (./format.js): a patch may set or remove it (`format: undefined`); a patch that changes the text and says nothing
+  // about it keeps the marks valid for the new text (they are clamped, never left pointing past its end).
+  const kind = formatKindOf(element.type)
+  if (kind) {
+    const lengths = textLengths(kind, content)
+    if (Object.hasOwn(patch, 'format')) {
+      if (patch.format === undefined) delete content.format
+      else {
+        const problems = findFormatProblems(patch.format, kind, lengths)
+        if (problems.length > 0) fail(ERROR_CODE.invalidContent, `The format is not valid: ${problems[0].message}`, { field: 'format', problems })
+        const clean = cleanFormat(kind, patch.format, lengths)
+        if (clean === undefined) delete content.format
+        else content.format = clean
+      }
+    } else if (Object.hasOwn(content, 'format') && ('text' in patch || 'key' in patch || 'value' in patch)) {
+      const clamped = clampFormat(kind, content.format, lengths)
+      if (clamped === undefined) delete content.format
+      else content.format = clamped
+    }
+  }
   if (deepEqual(content, element.content)) return elements
   return replaceElementAt(elements, index, { ...element, content })
 }
@@ -149,10 +173,18 @@ export function setTableCell(elements, id, { row, column, text }) {
   requireCellInRange(table, row, column)
   if (typeof text !== 'string') fail(ERROR_CODE.invalidContent, 'Cell text must be a string.', { row, column })
   if (table.rows[row].cells[column].text === text) return elements
+  const withText = (cell) => {
+    const next = { ...cell, text }
+    // The cell's marks stay inside its new text (./format.js).
+    if (Object.hasOwn(cell, 'format')) {
+      const format = cleanFormat('cell', cell.format, { text: text.length })
+      if (format === undefined) delete next.format
+      else next.format = format
+    }
+    return next
+  }
   const rows = table.rows.map((current, rowIndex) =>
-    rowIndex !== row
-      ? current
-      : { ...current, cells: current.cells.map((cell, cellIndex) => (cellIndex === column ? { ...cell, text } : cell)) },
+    rowIndex !== row ? current : { ...current, cells: current.cells.map((cell, cellIndex) => (cellIndex === column ? withText(cell) : cell)) },
   )
   return withRows(elements, table.index, table.element, rows)
 }

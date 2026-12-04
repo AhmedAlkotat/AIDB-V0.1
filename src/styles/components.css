@@ -893,6 +893,76 @@
   border: 0;
 }
 
+/* .icon--dir: drawn for left-to-right, points along the reading direction (mirrored in RTL).
+   .icon--mirror: a physical mirror image in every language (e.g. "rotate left" from the "rotate" icon). */
+[dir='rtl'] .icon--dir,
+.icon--mirror {
+  transform: scaleX(-1);
+}
+
+/* PDF preview drawn by the bundled PDF.js on a canvas (upload page and capture station; no <object>, so the production policy
+   `object-src 'none'` is kept). The canvas is LTR geometry; auto margins centre it without cutting off a zoomed page. */
+.pdf-canvas {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-block-size: 0;
+}
+
+.preview-dialog__body .pdf-canvas {
+  flex: 1;
+}
+
+.pdf-canvas__toolbar {
+  justify-content: center;
+}
+
+.pdf-canvas__page {
+  min-inline-size: 96px;
+}
+
+.pdf-canvas__separator {
+  inline-size: 1px;
+  block-size: 24px;
+  background: var(--color-border);
+}
+
+.pdf-canvas__frame {
+  position: relative;
+  padding: 12px;
+}
+
+.pdf-canvas__frame:focus-visible {
+  outline: 3px solid var(--color-teal-600, #0d9488);
+  outline-offset: 2px;
+}
+
+.pdf-canvas__canvas {
+  display: block;
+  flex-shrink: 0;
+  margin: 0 auto;
+  background: #fff;
+  box-shadow: 0 1px 4px rgb(15 23 42 / 18%);
+}
+
+.pdf-canvas__status {
+  position: absolute;
+  inset-block-start: 16px;
+  inset-inline: 0;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-weight: 600;
+  color: var(--color-navy);
+  pointer-events: none;
+}
+
+.pdf-canvas__status--error {
+  color: var(--color-danger, #b91c1c);
+}
+
 .preview__message {
   display: flex;
   flex-direction: column;

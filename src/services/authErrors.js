@@ -5,6 +5,7 @@ export const AUTH_ERROR = Object.freeze({
   missingFields: 'missingFields',
   invalidCredentials: 'invalidCredentials',
   accountDisabled: 'accountDisabled',
+  guestDisabled: 'guestDisabled', // Batch 2: guest demonstration mode is switched off (or not offered by this server)
   notConnected: 'notConnected',
   network: 'network',
   unknown: 'unknown',

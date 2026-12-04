@@ -25,6 +25,8 @@ export const DEFAULT_SETTINGS = {
   audit: { categories: { approval: true, approvedEdits: true, employeeAccounts: true, restore: true, backups: true, authentication: true, uploads: true, processing: true }, retentionDays: 90 },
   backups: { scheduleEnabled: true, frequency: 'daily', time: '02:00', weekday: 5, retentionMode: 'count', retentionCount: 7, retentionDays: 30, localPath: '', externalPath: '' },
   storage: { warningPercent: 80, criticalPercent: 90 },
+  // Batch 2 (PROPOSED): guest demonstration mode. The contract server ships it ON so the guest flows can be tried; the proposed PRODUCTION default is OFF.
+  guest: { enabled: true, sessionMinutes: 60, maxDocuments: 5 },
 }
 
 export const TEMPLATES = [

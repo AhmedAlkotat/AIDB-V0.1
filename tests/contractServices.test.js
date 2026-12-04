@@ -32,8 +32,12 @@ import { createHttpEmployeeService } from '../src/services/httpEmployeeService.j
 import { createHttpNotificationService } from '../src/services/httpNotificationService.js'
 import { createHttpSettingsService, createHttpStorageService } from '../src/services/httpSettingsService.js'
 import { createHttpApprovalService, createHttpDocumentWorkflowService, createHttpEditLockService, createHttpExportService } from '../src/services/httpWorkflowServices.js'
+import { createMockCaptureDeviceService } from '../src/dev/mockCaptureDeviceService.js'
+import { createMockCaptureStationService } from '../src/dev/mockCaptureStationService.js'
+import { createHttpCaptureDeviceService } from '../src/services/httpCaptureDeviceService.js'
+import { createHttpCaptureStationService } from '../src/services/httpCaptureStationService.js'
 import { ROUTES } from '../scripts/contract-server/server.mjs'
-import { clientFor, jsonResponse, scripted } from './httpHelpers.js'
+import { BASE, clientFor, jsonResponse, scripted } from './httpHelpers.js'
 
 const read = (relative) => readFileSync(new URL(relative, import.meta.url), 'utf8').replaceAll(String.fromCharCode(13, 10), String.fromCharCode(10))
 const yaml = read('../docs/api/openapi.draft.yaml')
@@ -86,13 +90,17 @@ const instances = {
   editLockService: createHttpEditLockService({ client: idle }),
   approvalService: createHttpApprovalService({ client: idle }),
   exportService: createHttpExportService({ client: idle }),
+  // Decision 53 (intentional change of this test: 11 operations and 2 tags were added to the draft for the capture stations).
+  captureDeviceService: createHttpCaptureDeviceService({ client: idle }),
+  captureStationService: createHttpCaptureStationService({ baseUrl: BASE, fetchImpl: scripted({}) }),
 }
 
 describe('M5 — every x-service resolves on the real HTTP adapter', () => {
-  test('there are 53 operations in 14 tags, and every one names a service method that EXISTS as a function on the adapter', () => {
-    assert.equal(operations.length, 53)
-    assert.equal(new Set(operations.map((operation) => operation.operationId)).size, 53)
-    assert.equal(/^tags:\n((?: {2}- name: [\w-]+\n)+)/m.exec(yaml)[1].trim().split('\n').length, 14)
+  test('there are 69 operations in 16 tags (53 in 14 before Decision 53, 64 before Batch 1, 67 before Batch 2), and every one names a service method that EXISTS as a function on the adapter', () => {
+    assert.equal(operations.length, 69) // intentional change (Batch 1): +getCapturePolicy, +validateCapturePage, +assessCapturePageQuality; (Batch 2): +getGuestAvailability, +startGuestSession
+    assert.equal(new Set(operations.map((operation) => operation.operationId)).size, 69)
+    assert.equal(/^tags:\n((?: {2}- name: [\w-]+\n)+)/m.exec(yaml)[1].trim().split('\n').length, 16)
+    assert.equal(operations.filter((operation) => operation.path.startsWith('/capture-')).length, 14)
     for (const operation of operations) {
       const [serviceName, ...path] = operation.service.split('.')
       let target = instances[serviceName]
@@ -168,11 +176,15 @@ describe('the adapters and the contract cannot drift apart: every operation is c
       approval: createHttpApprovalService({ client, revisionOf: () => 1 }),
       exporting: createHttpExportService({ client }),
       workflow: createHttpDocumentWorkflowService({ client, revisionOf: () => 1, pollMs: 0, sleep: async () => {}, maxWaitMs: -1 }),
+      devices: createHttpCaptureDeviceService({ client }),
+      // The capture station has its OWN client (Decision 53): it is built over the same recording fetch.
+      station: createHttpCaptureStationService({ baseUrl: BASE, fetchImpl }),
     }
     const store = http.documents.getSessionStore('d', { revision: 1 })
     const form = { file: new File([new Uint8Array([1])], 'a.pdf'), pageSelection: { pages: [1] } }
     const calls = [
       () => http.auth.login({ identifier: 'a', password: 'b' }), () => http.auth.restoreSession(), () => http.auth.logout(),
+      () => http.auth.getGuestAvailability(), () => http.auth.loginAsGuest(), // Batch 2 (guest demonstration mode, PROPOSED)
       () => http.employees.listEmployees(), () => http.employees.createEmployee({}), () => http.employees.updateEmployee('e', {}), () => http.employees.setEmployeePassword('e', 'p'), () => http.employees.deactivateEmployee('e'), () => http.employees.reactivateEmployee('e'),
       () => http.settings.getSettings(), () => http.settings.getLimits(), () => http.settings.previewImpact('uploads', {}), () => http.settings.updateSection('uploads', {}),
       () => http.storage.getStatus(),
@@ -186,6 +198,10 @@ describe('the adapters and the contract cannot drift apart: every operation is c
       () => store.decideCandidate({ pageNumber: 1, attempt: 1, decision: 'accepted' }), () => store.decideCandidate({ pageNumber: 1, attempt: 1, decision: 'rejected' }),
       () => http.lock.acquire('d'), () => http.lock.renew('d'), () => http.lock.release('d'),
       () => http.approval.requestDocumentApproval('d'), () => http.approval.requestNewEditableVersion('d'), () => http.documents.getVersion('d', 1), () => http.exporting.exportDocument({ documentId: 'd', format: 'pdf' }),
+      () => http.devices.listDevices(), () => http.devices.createEnrollment({ employeeId: 'e', label: 'l' }), () => http.devices.revokeDevice('v'), () => http.devices.replaceDevice('v', {}),
+      () => http.station.enrollDevice({ code: 'ABCD-EFGH-JKMN' }), () => http.station.getDeviceStatus(), () => http.station.login({ identifier: 'a', password: 'b' }), () => http.station.restoreSession(), () => http.station.logout(),
+      () => http.station.getConfig(), () => http.station.getCapturePolicy(), () => http.station.validatePage({ image: new Blob([new Uint8Array([1])], { type: 'image/jpeg' }), pageNumber: 1 }), () => http.station.assessPageQuality({ image: new Blob([new Uint8Array([1])], { type: 'image/jpeg' }), pageNumber: 1 }),
+      () => http.station.submitDocument({ request: { file: form.file, fileName: 'a.pdf', pageSelection: { pages: [1] } }, submissionId: '00000000-0000-4000-8000-000000000000' }),
     ]
     for (const call of calls) await attempt(call)
     // getLock is polled by the lock subscription.
@@ -239,6 +255,8 @@ describe('Mock/HTTP parity: the HTTP adapter of each service offers the interfac
     exporting: [createMockExportService(), instances.exportService],
     workflow: [createMockDocumentWorkflowService(), instances.documentWorkflowService],
     documents: [createMockDocumentService({ seed: () => {} }), documents],
+    captureDevices: [createMockCaptureDeviceService(), instances.captureDeviceService],
+    captureStation: [createMockCaptureStationService({ storage: null, latencyMs: 0 }), instances.captureStationService],
   }
 
   for (const [name, [mock, http]] of Object.entries(pairs)) {

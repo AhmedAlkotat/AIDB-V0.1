@@ -8,6 +8,6 @@ import { getMockContext } from './mockContext.js'
 export function createMockTemplateService({ context = getMockContext() } = {}) {
   return {
     isMock: true,
-    list: () => context.run(context.requireUser, () => getMockTemplates()),
+    list: () => context.run(context.requireInstitutionalUser, () => getMockTemplates()),
   }
 }

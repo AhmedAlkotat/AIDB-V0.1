@@ -1,6 +1,10 @@
-// The requirements traceability matrix (docs/requirements-traceability.md) and the handover documents must stay TRUE: every decision of the
-// 51 has a row, every file they cite exists, every question they cite exists in the register, and the Backend/AI handovers agree with the
-// question register about who owns what.
+// The requirements traceability matrix (docs/requirements-traceability.md) and the handover documents must stay TRUE: every approved
+// decision has a row, every file they cite exists, every question they cite exists in the register, and the Backend/AI handovers agree with
+// the question register about who owns what.
+//
+// Intentional change (Decisions 52 and 53, approved by the project owner for Task 4): the matrix has 53 numbered decisions instead of 51.
+// The checks are the same and as strict (exact count and order, every label, cited files, summary total); Decision 53 joins the
+// decisions that may never be reported complete because a mock exists.
 
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
@@ -19,14 +23,14 @@ const citedPaths = (text) => [...new Set([...text.matchAll(/`((?:src|tests|scrip
 const questionIds = (text) => [...new Set([...text.matchAll(/\bQ-[A-I]\d+\b/g)].map((match) => match[0]))]
 
 describe('requirements traceability', () => {
-  test('all 51 decisions have exactly one entry, in order', () => {
+  test('all 53 decisions have exactly one entry, in order', () => {
     const numbers = [...trace.matchAll(/^### (\d+)\. /gm)].map((match) => Number(match[1]))
-    assert.deepEqual(numbers, Array.from({ length: 51 }, (_, index) => index + 1))
+    assert.deepEqual(numbers, Array.from({ length: 53 }, (_, index) => index + 1))
   })
 
   test('every entry names its status, frontend location, tests, Backend and AI responsibility, completeness and gap', () => {
     const entries = trace.split(/^### \d+\. /m).slice(1)
-    assert.equal(entries.length, 51)
+    assert.equal(entries.length, 53)
     for (const [index, entry] of entries.entries()) {
       for (const label of ['**Status:**', '**Frontend implementation:**', '**Test coverage:**', '**Backend responsibility:**', '**AI responsibility:**', '**Frontend part complete:**', '**Dependency / gap:**']) {
         assert.ok(entry.includes(label), `decision ${index + 1} lacks ${label}`)
@@ -39,15 +43,15 @@ describe('requirements traceability', () => {
     assert.deepEqual(missing, [])
   })
 
-  test('the status summary adds up to 51 and nothing is classified "Not implemented" without a reason', () => {
+  test('the status summary adds up to 53 and nothing is classified "Not implemented" without a reason', () => {
     const summary = trace.split('## Summary')[1].split('## The matrix')[0]
     const counts = [...summary.matchAll(/^\| ([^|]+) \| (\d+)/gm)].map((match) => Number(match[2]))
-    assert.equal(counts.reduce((sum, value) => sum + value, 0), 51)
+    assert.equal(counts.reduce((sum, value) => sum + value, 0), 53)
     assert.match(summary, /\| Not implemented \| 0 \|/)
   })
 
   test('a backend or AI responsibility is never reported as complete because a frontend mock exists', () => {
-    for (const number of [8, 22, 23, 24, 25, 26, 29, 30, 45, 46, 47]) {
+    for (const number of [8, 22, 23, 24, 25, 26, 29, 30, 45, 46, 47, 53]) {
       const entry = trace.split(new RegExp(`^### ${number}\\. `, 'm'))[1].split(/^### /m)[0]
       assert.match(entry, /Blocked by Backend/, `decision ${number}`)
     }

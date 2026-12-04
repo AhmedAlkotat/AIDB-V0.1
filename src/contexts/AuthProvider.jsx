@@ -16,7 +16,7 @@ import { AuthContext } from './authContext.js'
 //   them (state/auth/sessionData.js). With `keepDataOnExpiry` (the development simulation, whose documents ARE the in-memory store) an EXPIRY does
 //   not wipe: saved data is still there when the same user signs in again. Without it (every real HTTP build) an expiry wipes as it always did.
 export function AuthProvider({ children, service, channel, onSessionEnded, keepDataOnExpiry = false }) {
-  const [{ store, guard, devAccounts, devReset }] = useState(() => {
+  const [{ store, guard, devAccounts, devReset, getGuestAvailability }] = useState(() => {
     const authService = service ?? createAuthService()
     const guard = createSessionDataGuard({ keepOnExpiry: keepDataOnExpiry })
     return {
@@ -24,6 +24,8 @@ export function AuthProvider({ children, service, channel, onSessionEnded, keepD
       store: createAuthStore(authService, { channel: channel ?? createAuthChannel(), onStateChange: guard.onStateChange }),
       devAccounts: authService.devAccounts ?? null,
       devReset: authService.resetDevData?.bind(authService) ?? null,
+      // Batch 2: null when the service has no guest entry at all.
+      getGuestAvailability: authService.getGuestAvailability?.bind(authService) ?? null,
     }
   })
   const state = useSyncExternalStore(store.subscribe, store.getState)
@@ -41,6 +43,16 @@ export function AuthProvider({ children, service, channel, onSessionEnded, keepD
   // A 401 from any API call means the session is over.
   useEffect(() => setUnauthorizedHandler(() => store.expireSession()), [store])
 
+  // Batch 2: a guest session ends at its expiry time (the data is deleted with it, so there is nothing to sign back in to). The server decides and
+  // answers 401 for any later request; this only ends the interface at the announced time.
+  useEffect(() => {
+    const expiresAt = state.user?.role === 'guest' ? state.user.session?.expiresAt : null
+    if (!expiresAt) return undefined
+    const delay = new Date(expiresAt).getTime() - Date.now() + 1000
+    const timer = setTimeout(() => store.expireSession(), Math.min(Math.max(0, delay), 2 ** 31 - 1))
+    return () => clearTimeout(timer)
+  }, [state.user, store])
+
   useEffect(() => {
     guard.setClear(onSessionEnded)
   }, [guard, onSessionEnded])
@@ -54,6 +66,8 @@ export function AuthProvider({ children, service, channel, onSessionEnded, keepD
     () => ({
       ...state,
       login: store.login,
+      loginAsGuest: store.loginAsGuest,
+      getGuestAvailability,
       logout: store.logout,
       reauthenticate: store.reauthenticate,
       // Exactly what an HTTP 401 does. Used only by the development simulation tools (components/review/MockTools.jsx), which have no server to
@@ -66,7 +80,7 @@ export function AuthProvider({ children, service, channel, onSessionEnded, keepD
       devAccounts,
       devReset,
     }),
-    [state, store, devAccounts, devReset],
+    [state, store, devAccounts, devReset, getGuestAvailability],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

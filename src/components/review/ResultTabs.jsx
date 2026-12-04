@@ -1,21 +1,22 @@
-import { useId, useMemo, useRef } from 'react'
+import { useId, useRef } from 'react'
 import { useTranslation } from '../../hooks/useTranslation.js'
 import { JsonPreview } from './JsonPreview.jsx'
 import { RESULT_TABS } from './resultTabs.js'
-import { StructuredEditor } from './editor/StructuredEditor.jsx'
+import { DocumentEditor } from './editor/DocumentEditor.jsx'
 
-// The tabs of the review (see resultTabs.js). Editing, adding and deleting happen inside the tab, and an
-// element's position is always its position in the whole page's reading order.
+// A read-only view (a stored version) has no undo history of its own.
+const NO_HISTORY = Object.freeze({ canUndo: false, canRedo: false, undoDepth: 0, redoDepth: 0, onUndo: () => {}, onRedo: () => {} })
+const NO_QUERY_CHANGE = () => {}
+
+// The tabs of the review (see resultTabs.js): the document editor (one continuous, word-processor-like surface) and the JSON. Editing, adding and
+// deleting happen inside the editor, and an element's position is always its position in the page's reading order.
 // `tab` / `onTabChange` are controlled by the page (so the selected tab survives a page change).
-export function ResultTabs({ document, page, tab, onTabChange, query, disabled, dispatch, setPending, onActivate }) {
+export function ResultTabs({ document, page, tab, onTabChange, query, onQueryChange = NO_QUERY_CHANGE, history = NO_HISTORY, onEditAttempt, disabled, dispatch, setPending, onActivate }) {
   const { t, formatNumber, direction } = useTranslation()
   const baseId = useId()
   const tabRefs = useRef({})
 
-  const counts = useMemo(
-    () => Object.fromEntries(RESULT_TABS.filter((entry) => entry.types).map((entry) => [entry.id, page.elements.filter((element) => entry.types.includes(element.type)).length])),
-    [page.elements],
-  )
+  const blockCount = page.elements.length
 
   function onKeyDown(event) {
     const index = RESULT_TABS.findIndex((entry) => entry.id === tab)
@@ -55,7 +56,7 @@ export function ResultTabs({ document, page, tab, onTabChange, query, disabled, 
             onClick={() => onTabChange(entry.id)}
           >
             {t(`review.tabs.${entry.id}`)}
-            {entry.types && <span className="result-tabs__count">{formatNumber(counts[entry.id])}</span>}
+            {entry.id === 'unified' && <span className="result-tabs__count">{formatNumber(blockCount)}</span>}
           </button>
         ))}
       </div>
@@ -65,12 +66,14 @@ export function ResultTabs({ document, page, tab, onTabChange, query, disabled, 
         ) : (
           <>
             <p className="result-tabs__hint">{t(`review.tabs.hint.${active.id}`)}</p>
-            <StructuredEditor
+            <DocumentEditor
               key={`${page.pageNumber}-${active.id}`}
               pageNumber={page.pageNumber}
               elements={page.elements}
-              types={active.types}
               query={query}
+              onQueryChange={onQueryChange}
+              history={history}
+              onEditAttempt={onEditAttempt}
               disabled={disabled}
               dispatch={dispatch}
               setPending={setPending}

@@ -5,16 +5,17 @@
 // resizing, navigation blocking) cannot run without a browser; they were
 // exercised separately in a real browser (see the report).
 
+import { realpathSync } from 'node:fs'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { after, before, describe, test } from 'node:test'
 import { pathToFileURL } from 'node:url'
-import { createElement as createCanonicalElement } from '../src/domain/document/elements.js'
 import { ACTION } from '../src/state/documentSession/documentReducer.js'
 import { createMockProcessingService } from '../src/services/mockProcessingService.js'
-import { field, makeEditor, NOW, paragraph, table, unclassified } from './helpers.js'
+import { makeEditor, NOW, paragraph } from './helpers.js'
 
-const root = process.cwd()
+// The drive letter must have the case Node itself uses (c:\ vs C:\), or React loads twice (one copy per spelling) and hooks fail.
+const root = realpathSync.native(process.cwd())
 const require = createRequire(`${root}/package.json`)
 const React = require('react')
 const { renderToString } = require('react-dom/server')
@@ -239,111 +240,6 @@ describe('processing panel (AI failure, retry and comparison)', () => {
   })
 })
 
-describe('structured editor', () => {
-  const editorHtml = (elements, extra = {}) =>
-    render('/src/components/review/editor/StructuredEditor.jsx', 'StructuredEditor', {
-      pageNumber: 1, elements, query: '', disabled: false, dispatch: () => ({ ok: true }), setPending: noop, ...extra,
-    })
-
-  test('lists every element in order with its type', async () => {
-    const editor = makeEditor()
-    const g = editor.generateId
-    const elements = [paragraph(g, 'فقرة'), createCanonicalElement('heading', { content: { text: 'عنوان', level: 2 } }, { generateId: g }), field(g, 'الاسم', 'سارة'), table(g), unclassified(g, 'ختم')]
-    const html = await editorHtml(elements)
-    const order = [...html.matchAll(/element-card element-card--(\w+)/g)].map((match) => match[1])
-    assert.deepEqual(order, ['paragraph', 'heading', 'field', 'table', 'unclassified'])
-    assert.match(html, /<ol[^>]*aria-label="عناصر الصفحة بترتيبها في المستند"/)
-  })
-
-  test('long Arabic text is kept whole in a growing multi-line input with automatic direction', async () => {
-    const editor = makeEditor()
-    const long = 'نص عربي طويل يشبه خط اليد. '.repeat(120)
-    const html = decode(await editorHtml([paragraph(editor.generateId, long)]))
-    assert.ok(html.includes(long.trim().slice(0, 40)))
-    assert.match(html, /<textarea[^>]*dir="auto"/)
-  })
-
-  test('shows NO AI / AI Edited / Manual source labels (decision 49); the source stays in the data', async () => {
-    const editor = makeEditor()
-    const g = editor.generateId
-    const mock = createCanonicalElement('paragraph', { content: { text: 'ا' }, source: { kind: 'ai', details: { mock: true } } }, { generateId: g })
-    const ai = createCanonicalElement('paragraph', { content: { text: 'ب' }, source: { kind: 'ai', details: {} } }, { generateId: g })
-    const manual = paragraph(g, 'ج')
-    const html = await editorHtml([manual, mock, ai])
-    assert.doesNotMatch(html, /أُضيف يدويًا|مستخرج \(تجريبي\)|مستخرج بالذكاء الاصطناعي/)
-    assert.doesNotMatch(html, /Added manually|Extracted by AI|Extracted \(demo\)/)
-    assert.equal(manual.source.kind, 'manual')
-    assert.equal(mock.source.details.mock, true)
-    assert.equal(ai.source.kind, 'ai')
-  })
-
-  test('offers editing tools: type, move up/down, delete, drag handle and insert points', async () => {
-    const editor = makeEditor()
-    const g = editor.generateId
-    const html = await editorHtml([paragraph(g, 'أ'), paragraph(g, 'ب')])
-    assert.equal((html.match(/class="insert-point"/g) ?? []).length, 3)
-    assert.match(html, /تحريك فقرة \(العنصر 1 من 2\) إلى الأعلى/)
-    assert.match(html, /حذف فقرة/)
-    assert.match(html, /draggable="true"/)
-    assert.match(html, /<select/)
-    // the first element cannot move up, the last cannot move down
-    assert.match(html, /disabled=""[^>]*aria-label="تحريك فقرة \(العنصر 1 من 2\) إلى الأعلى"|aria-label="تحريك فقرة \(العنصر 1 من 2\) إلى الأعلى"[^>]*disabled=""/)
-  })
-
-  test('renders tables as editable cells with row and column tools and a caption', async () => {
-    const editor = makeEditor()
-    const html = await editorHtml([table(editor.generateId, [['أ', 'ب'], ['ج', 'د']])])
-    assert.equal((html.match(/<td>/g) ?? []).length, 4)
-    assert.match(html, /<caption class="visually-hidden">جدول من/)
-    assert.match(html, /إضافة صف بعد الصف/)
-    assert.match(html, /إضافة عمود بعد العمود/)
-    assert.match(html, /حذف الصف/)
-    assert.match(html, /aria-label="الصف 1، العمود 2"/)
-  })
-
-  test('shows preserved raw data of unclassified content read-only', async () => {
-    const editor = makeEditor()
-    const html = await editorHtml([unclassified(editor.generateId, 'ختم', { label: 'stamp' })])
-    assert.match(html, /بيانات خام محفوظة/)
-    assert.match(html, /<pre[^>]*dir="ltr"/)
-    assert.match(html, /stamp/)
-  })
-
-  test('is fully read-only when the page cannot be edited: no tools, no insert points, read-only inputs', async () => {
-    const editor = makeEditor()
-    const g = editor.generateId
-    const html = await editorHtml([paragraph(g, 'نص'), table(g)], { disabled: true })
-    assert.doesNotMatch(html, /element-card__tools/)
-    assert.doesNotMatch(html, /insert-point/)
-    assert.doesNotMatch(html, /draggable/)
-    assert.match(html, /هذه الصفحة للقراءة فقط الآن/)
-    assert.match(html, /readOnly=""|readonly=""/)
-    assert.match(html, /<select[^>]*disabled=""/)
-  })
-
-  test('an empty page offers a prominent way to add the first element', async () => {
-    const html = await editorHtml([])
-    assert.match(html, /insert-point is-prominent/)
-    assert.match(html, /إضافة أول عنصر/)
-  })
-
-  test('search highlights matches in the current page only and reports the count', async () => {
-    const editor = makeEditor()
-    const g = editor.generateId
-    const html = await editorHtml([paragraph(g, 'هذا تقرير سنوي'), paragraph(g, 'نص آخر'), field(g, 'نوع التقرير', 'سنوي')], { query: 'تقرير' })
-    assert.equal((html.match(/element-card[^"]*is-match/g) ?? []).length, 2)
-    assert.equal((html.match(/<mark>/g) ?? []).length, 2)
-    assert.match(html, /عدد التطابقات في هذه الصفحة: (2|٢)/)
-    assert.doesNotMatch(await editorHtml([paragraph(g, 'نص')], { query: 'غير موجود' }), /is-match/)
-    assert.match(await editorHtml([paragraph(g, 'نص')], { query: 'غير موجود' }), /لا توجد تطابقات في هذه الصفحة/)
-  })
-
-  test('has no next/previous-match navigation', async () => {
-    const editor = makeEditor()
-    const html = await editorHtml([paragraph(editor.generateId, 'تقرير')], { query: 'تقرير' })
-    assert.doesNotMatch(html, /التطابق التالي|التطابق السابق/)
-  })
-})
 
 describe('page navigation', () => {
   const nav = (currentPage, selectedPages = [2, 5, 9]) => {

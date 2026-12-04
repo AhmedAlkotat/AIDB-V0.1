@@ -91,7 +91,7 @@ the queue; the notification rule for employees vs the Admin (employees see their
 
 ## 6. Remaining limitations / backend dependencies
 
-Nothing is durable (reload empties documents, queue, locks, versions); the queue, lock and approval are simulations;
+Nothing is durable (closing the tab or signing out empties documents, queue, locks, versions; a reload of the SAME tab keeps the saved documents, see `src/dev/mockStorePersistence.js`); the queue, lock and approval are simulations;
 export of Word/Excel/PDF needs the server; the bundle still contains the pre-existing development mock extraction
 text; roles are interface shaping only. Proposed backend requirements (no contract fixed):
 document registration with server-side checks (35, 36, 41, 48) and storage before queueing; a durable FIFO queue with

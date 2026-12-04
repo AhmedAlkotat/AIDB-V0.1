@@ -6,7 +6,7 @@
 //   node scripts/browser-checks/auth.check.mjs   (terminal 2)
 
 import { sleep } from './cdp.mjs'
-import { BASE_URL, REVIEW_URL, runChecks } from './harness.mjs'
+import { BASE_URL, REVIEW_URL, runChecks, typeInFirstBlock } from './harness.mjs'
 
 const MOCK_KEY = 'aidp.dev.mockSession'
 const text = (page, selector) => page.eval(`document.querySelector(${JSON.stringify(selector)})?.textContent?.trim() ?? null`)
@@ -144,7 +144,7 @@ await runChecks('Authentication and role-based access (Batch A)', async ({ brows
   // ---------------------------------------------------------------- unsaved work on logout
   const work = await browser.newPage({ width: 1280, height: 900, session: 'employee' })
   await work.goto(REVIEW_URL)
-  await work.waitFor(`document.querySelectorAll('.element-card').length >= 1`, { timeout: 15000 })
+  await work.waitFor(`document.querySelectorAll('.doc-prose > [data-id]').length >= 1`, { timeout: 15000 })
   await work.waitFor(`document.querySelector('[data-lock=held]')`, { timeout: 5000 })
   await work.click('.processing .button--secondary') // re-extract; its result then waits for a decision
   await work.waitFor(`document.querySelector('.comparison')`, { timeout: 10000 })
@@ -164,9 +164,8 @@ await runChecks('Authentication and role-based access (Batch A)', async ({ brows
   // Typed text that can be saved is saved first, then the logout simply continues.
   const typed = await browser.newPage({ width: 1280, height: 900, session: 'employee' })
   await typed.goto(REVIEW_URL)
-  await typed.waitFor(`document.querySelectorAll('.element-card .editor-input').length >= 1`, { timeout: 15000 })
-  await typed.eval(`(() => { const el = document.querySelector('.element-card .editor-input'); el.focus(); el.select() })()`)
-  await typed.type('نص غير محفوظ قبل الخروج')
+  await typed.waitFor(`document.querySelectorAll('.doc-prose > [data-id]').length >= 1`, { timeout: 15000 })
+  await typeInFirstBlock(typed, 'نص غير محفوظ قبل الخروج')
   await typed.click('a.sidebar__logout')
   await typed.waitFor(`location.pathname === '/login'`, { timeout: 10000 })
   check('unsaved typing is saved by the guard and the logout then completes without a prompt', (await path(typed)) === '/login' && !(await exists(typed, 'dialog[open]')))

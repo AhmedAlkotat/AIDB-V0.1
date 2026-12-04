@@ -1,0 +1,325 @@
+/* Decision 53 — the institutional capture station. Mobile-first (an institution-owned phone), RTL by default through logical
+   properties; the application's own design tokens only. */
+
+.station {
+  display: flex;
+  flex-direction: column;
+  min-block-size: 100vh;
+  min-block-size: 100dvh;
+  background: var(--color-bg);
+}
+
+/* ---- top bar ---------------------------------------------------------------------------- */
+.station-header {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  padding: 10px 16px;
+  background: var(--color-navy);
+  color: #fff;
+}
+
+.station-header__brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-inline-end: auto;
+}
+
+.station-header__titles {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.2;
+}
+
+.station-header__title {
+  font-size: 0.85rem;
+  opacity: 0.85;
+}
+
+.station-header__status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.station-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 12%);
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.station-chip__detail {
+  font-weight: 400;
+}
+
+.station-chip--device-active,
+.station-chip--connection-online {
+  background: rgb(20 184 166 / 28%);
+}
+
+.station-chip--device-revoked,
+.station-chip--connection-offline {
+  background: rgb(239 68 68 / 32%);
+}
+
+.station-header__user {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.station-header__name {
+  font-weight: 700;
+}
+
+.station-header .button--secondary {
+  border-color: rgb(255 255 255 / 45%);
+  background: transparent;
+  color: #fff;
+}
+
+.station-header .button--secondary:hover:not(:disabled) {
+  background: rgb(255 255 255 / 12%);
+}
+
+/* ---- main area -------------------------------------------------------------------------- */
+.station-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 16px;
+  inline-size: 100%;
+  max-inline-size: 1180px;
+  margin-inline: auto;
+  padding: 16px;
+}
+
+.station-main:focus {
+  outline: none;
+}
+
+.station-loading {
+  justify-content: center;
+  padding: 48px 0;
+}
+
+.station-card {
+  align-self: center;
+}
+
+.station-card__note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 0.88rem;
+}
+
+.station-card__note .icon {
+  flex-shrink: 0;
+  margin-block-start: 2px;
+}
+
+.station-card .form-field__hint {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 0.85rem;
+}
+
+.station-card .form-field__hint.is-error {
+  color: var(--color-danger, #b91c1c);
+  font-weight: 600;
+}
+
+.station-code-input {
+  font-size: 1.35rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-align: center;
+  text-transform: uppercase;
+}
+
+/* ---- capture start ---------------------------------------------------------------------- */
+.station-start,
+.station-result {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 28px 20px;
+  text-align: center;
+}
+
+.station-start__title,
+.station-result__title {
+  margin: 0;
+  font-size: 1.35rem;
+  color: var(--color-navy);
+}
+
+.station-start__text {
+  margin: 0;
+  max-inline-size: 46ch;
+  color: var(--color-text-muted);
+}
+
+.station-start__limits {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--color-text-muted);
+}
+
+/* The prominent capture action: large touch target, full width on a phone. */
+.station-capture-button {
+  inline-size: min(100%, 420px);
+  min-block-size: 64px;
+  justify-content: center;
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+
+.station-result__icon {
+  display: grid;
+  place-items: center;
+  inline-size: 64px;
+  block-size: 64px;
+  border-radius: 50%;
+  background: var(--color-teal-50, #f0fdfa);
+  color: var(--color-teal-700, #0f766e);
+}
+
+.station-result__detail {
+  margin: 0;
+  color: var(--color-text-muted);
+}
+
+/* ---- the document before submission ---------------------------------------------------------- */
+.station-document {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+
+.station-document__preview,
+.station-document__panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  min-inline-size: 0;
+}
+
+.station-document__preview {
+  --preview-frame-height: 56vh;
+}
+
+.station-section-title {
+  margin: 0;
+  font-size: 1.1rem;
+  color: var(--color-navy);
+}
+
+.station-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+
+.station-facts div {
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  background: var(--color-bg);
+}
+
+.station-facts dt {
+  font-size: 0.8rem;
+  color: var(--color-text-muted);
+}
+
+.station-facts dd {
+  margin: 0;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.station-fieldset {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.station-fieldset:disabled {
+  opacity: 0.7;
+}
+
+.station-progress progress {
+  inline-size: 100%;
+}
+
+.station-document__actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.station-submit {
+  min-block-size: 56px;
+  justify-content: center;
+  font-size: 1.1rem;
+  font-weight: 700;
+}
+
+/* Tablet / desktop-sized screens: preview and controls side by side (preview at the inline end, as on the upload page). */
+@media (min-width: 900px) {
+  .station-document {
+    grid-template-columns: minmax(0, 1fr) minmax(320px, 400px);
+  }
+
+  .station-document__preview {
+    --preview-frame-height: 70vh;
+
+    grid-column: 1;
+    grid-row: 1;
+  }
+}
+
+@media (max-width: 480px) {
+  .station-header {
+    padding: 8px 12px;
+  }
+
+  .station-main {
+    padding: 12px;
+  }
+
+  .station-header__user {
+    inline-size: 100%;
+    justify-content: space-between;
+  }
+}
+
+.station-header__logo {
+  inline-size: 36px;
+  border-radius: var(--radius-sm);
+}

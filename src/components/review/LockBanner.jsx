@@ -12,7 +12,9 @@ import { Icon } from '../common/Icon.jsx'
 //   readOnly   someone else is editing: the document is view-only
 //   lost       this user's own lock ended (expired / taken): view-only until it is taken again
 //   available  the other editor left: "Start editing" takes the lock
-//   checking   the lock is being requested
+//   error      M2: the lock could not be requested (network / server): read-only with an explicit "Try again"
+//   unauthorized  M2: this user may not edit this document at all (no lock is ever requested)
+//   checking   the lock is being requested (opening the review does it by itself; nothing is editable until it is granted)
 //
 // `lock` is the session's view of it (null when the lock is not used); `hasUnsaved` says that changes made
 // under the lock could not be saved yet.
@@ -58,6 +60,29 @@ export function LockBanner({ lock, isApproved, hasUnsaved, onRequest }) {
             <p>{t('review.lock.lostText')}</p>
             {hasUnsaved && <p>{t('review.lock.lostUnsaved')}</p>}
             <p>{takeButton}</p>
+          </div>
+        </Alert>
+      )
+    case 'error':
+      return (
+        <Alert tone="error" title={t('review.lock.failedTitle')}>
+          <div data-lock="error">
+            <p>{t('review.lock.failedText')}</p>
+            {hasUnsaved && <p>{t('review.lock.lostUnsaved')}</p>}
+            <p>
+              <button type="button" className="button button--secondary button--sm" disabled={busy} onClick={request}>
+                <Icon name="refresh" size={16} />
+                {t('review.lock.retry')}
+              </button>
+            </p>
+          </div>
+        </Alert>
+      )
+    case 'unauthorized':
+      return (
+        <Alert tone="warning" title={t('review.lock.unauthorizedTitle')}>
+          <div data-lock="unauthorized">
+            <p>{t('review.lock.unauthorizedText')}</p>
           </div>
         </Alert>
       )

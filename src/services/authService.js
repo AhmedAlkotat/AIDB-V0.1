@@ -4,9 +4,11 @@
 //   restoreSession() -> Promise<user | null>   the user of an existing session, or null
 //   login({ identifier, password }) -> Promise<user>   rejects with AuthError
 //   logout() -> Promise<void>
+//   getGuestAvailability() -> Promise<{ enabled, sessionMinutes }>   Batch 2: is the guest demonstration entry offered? (public)
+//   loginAsGuest() -> Promise<user>            Batch 2: a TEMPORARY, ISOLATED guest session (role `guest`, never an account); rejects with AuthError
 //   devAccounts      (development mock only) accounts the login page may offer to fill in
 //
-// A `user` is { id, displayName, role } with `role` one of USER_ROLES (constants/roles.js).
+// A `user` is { id, displayName, role } with `role` one of USER_ROLES (constants/roles.js); a guest also has `session: { expiresAt }`.
 //
 // In 'http' mode (the production default) the service is the HTTP adapter (httpAuthService.js): it talks to the
 // PROPOSED auth endpoints (docs/api/openapi.draft.yaml; the identifier, the token model and the refresh behaviour are

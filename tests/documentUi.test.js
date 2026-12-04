@@ -4,6 +4,7 @@
 // Vite's SSR loader (as in ui.test.js). The data-dependent flows and the interactions run in a real browser:
 // see scripts/browser-checks/documents.check.mjs. Nothing here is real processing or security.
 
+import { realpathSync } from 'node:fs'
 import assert from 'node:assert/strict'
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -15,7 +16,8 @@ import { createSequentialIdGenerator } from '../src/domain/document/ids.js'
 import { makeEditor, NOW, paragraph, field, table, unclassified } from './helpers.js'
 import { makeSnapshot } from './sessionHelpers.js'
 
-const root = process.cwd()
+// The drive letter must have the case Node itself uses (c:\ vs C:\), or React loads twice (one copy per spelling) and hooks fail.
+const root = realpathSync.native(process.cwd())
 const require = createRequire(`${root}/package.json`)
 const React = require('react')
 const { renderToString } = require('react-dom/server')
@@ -174,7 +176,8 @@ describe('the archive and the queue pages', () => {
   })
 })
 
-describe('review tabs: Texts, Tables, Fields, JSON (decision 4)', () => {
+describe('review tabs: the unified editor and the JSON (decision 4, Batch 2; M1 document editor)', () => {
+  const noHistory = { canUndo: false, canRedo: false, undoDepth: 0, redoDepth: 0, onUndo: noop, onRedo: noop }
   const content = () => {
     const editor = makeEditor()
     const g = createSequentialIdGenerator(900)
@@ -186,34 +189,95 @@ describe('review tabs: Texts, Tables, Fields, JSON (decision 4)', () => {
   }
   const tabs = (tab, language = 'ar') => {
     const { document, page } = content()
-    return render('/src/components/review/ResultTabs.jsx', { exportName: 'ResultTabs', language, props: { document, page, tab, onTabChange: noop, query: '', disabled: false, dispatch: noop, setPending: noop, onActivate: noop } })
+    return render('/src/components/review/ResultTabs.jsx', { exportName: 'ResultTabs', language, props: { document, page, tab, onTabChange: noop, query: '', onQueryChange: noop, history: noHistory, disabled: false, dispatch: noop, setPending: noop, onActivate: noop } })
   }
 
-  test('there are exactly four tabs, as an accessible tab list with the counts of what each holds', async () => {
-    const html = await tabs('texts')
+  test('there are exactly two tabs (Batch 2): the unified editor and the JSON, as an accessible tab list with the number of blocks', async () => {
+    const html = await tabs('unified')
     assert.match(html, /role="tablist"/)
-    assert.equal((html.match(/role="tab"/g) ?? []).length, 4)
-    for (const label of ['النصوص', 'الجداول', 'الحقول', 'JSON']) assert.match(html, new RegExp(`>${label}`))
+    assert.equal((html.match(/role="tab"/g) ?? []).length, 2)
+    for (const label of ['المحرر الموحد', 'JSON']) assert.match(html, new RegExp(`>${label}`))
+    for (const gone of ['النصوص', 'الجداول', 'الحقول']) assert.doesNotMatch(html, new RegExp(`>${gone}<`)) // the three old tabs are replaced
     assert.match(html, /role="tabpanel"/)
-    assert.match(html, /aria-selected="true"[^>]*data-tab="texts"|data-tab="texts"[^>]*aria-selected="true"/)
-    assert.match(await tabs('texts', 'en'), />Texts</)
+    assert.match(html, /aria-selected="true"[^>]*data-tab="unified"|data-tab="unified"[^>]*aria-selected="true"/)
+    assert.match(await tabs('unified', 'en'), />Unified editor</)
+    assert.match(html, /result-tabs__count">4</)
   })
 
-  test('the Texts tab shows headings, paragraphs and the unclassified content, nothing else', async () => {
-    const html = await tabs('texts')
-    assert.match(html, /فقرة أولى/)
-    assert.match(html, /ختم غير مصنف/) // unclassified content is preserved, not lost to the tabs
-    assert.doesNotMatch(html, /أحمد/)
-    assert.equal((html.match(/data-element-id=/g) ?? []).length, 2)
+  test('the editor is ONE continuous document surface with ONE toolbar: no cards, no per-block headers, no textarea per paragraph (M1)', async () => {
+    const html = await tabs('unified')
+    assert.match(html, /class="doc-editor"/)
+    assert.equal((html.match(/class="doc-page"/g) ?? []).length, 1)
+    assert.equal((html.match(/data-toolbar="main"/g) ?? []).length, 1)
+    for (const gone of ['element-card', 'structured-editor', 'insert-point', 'element-card__header', '<textarea', 'draggable="true"']) assert.equal(html.includes(gone), false, gone)
   })
 
-  test('the Tables tab shows tables and the Fields tab shows fields', async () => {
-    const tablesHtml = await tabs('tables')
-    assert.equal((tablesHtml.match(/data-element-id=/g) ?? []).length, 1)
-    assert.match(tablesHtml, /element-card--table/)
-    const fieldsHtml = await tabs('fields')
-    assert.match(fieldsHtml, /أحمد/)
-    assert.equal((fieldsHtml.match(/data-element-id=/g) ?? []).length, 1)
+  test('the toolbar holds only real controls: history, clipboard, style, size, bold / italic / underline, four alignments, and the three insertions', async () => {
+    const html = await tabs('unified')
+    const commands = [...html.matchAll(/data-command="([\w-]+)"/g)].map((match) => match[1])
+    for (const command of ['undo', 'redo', 'cut', 'copy', 'paste', 'blockKind', 'fontSize', 'bold', 'italic', 'underline', 'align-start', 'align-center', 'align-end', 'align-justify', 'insert-paragraph', 'insert-table', 'insert-field']) {
+      assert.ok(commands.includes(command), command)
+    }
+    // every button of the toolbar is one of those commands (nothing decorative); the row / column tools only exist while the caret is in a table
+    const buttons = html.match(/<button[^>]*class="doc-tool/g) ?? []
+    assert.equal(buttons.length, commands.filter((command) => !['blockKind', 'fontSize'].includes(command)).length)
+    assert.match(html, /role="toolbar"[^>]*aria-label="أدوات تحرير المستند"/)
+    assert.equal((html.match(/aria-pressed=/g) ?? []).length, 7) // bold, italic, underline and the four alignments
+    assert.match(html, /عنوان 6/)
+    assert.match(await tabs('unified', 'en'), /Heading 6/)
+  })
+
+  test('the toolbar is sticky and wraps: it never needs a horizontal scroll in a narrow pane (the rules are in the stylesheet)', async () => {
+    const { readFileSync } = await import('node:fs')
+    const css = readFileSync('src/styles/editor.css', 'utf8')
+    assert.match(css, /\.doc-toolbar \{[^}]*position: sticky;/)
+    assert.match(css, /\.doc-toolbar__row \{[^}]*flex-wrap: wrap;/)
+    // (a table may scroll sideways: that is its own box. The TOOLBAR never does.)
+    const toolbarRules = [...css.matchAll(/([^{}]+)\{([^}]*)\}/g)].filter((rule) => /\.doc-tool/.test(rule[1]))
+    assert.ok(toolbarRules.length >= 8)
+    assert.ok(toolbarRules.every((rule) => !/overflow(-x)?:\s*(auto|scroll)/.test(rule[2])), 'a toolbar rule scrolls')
+    assert.match(css, /\.doc-table \{[^}]*overflow-x: auto;/)
+    assert.doesNotMatch(css, /style=|!important/)
+  })
+
+  test('the editor mounts its content in the browser; the page the server renders holds the surface and the toolbar, and the block count shows in the tab', async () => {
+    const html = await tabs('unified')
+    assert.match(html, /result-tabs__count">4</)
+    assert.match(html, /class="doc-page__mount"/)
+  })
+
+  test('no AI / AI Edited / Manual label appears anywhere (decision 49), in either language', async () => {
+    for (const language of ['ar', 'en']) {
+      const all = (await Promise.all(['unified', 'json'].map((tab) => tabs(tab, language)))).join('')
+      assert.doesNotMatch(all, /أُضيف يدويًا|مستخرج بالذكاء الاصطناعي|مستخرج \(تجريبي\)|Added manually|Extracted by AI|AI Edited/)
+    }
+  })
+
+  test('an empty page offers to start writing (one click adds the first paragraph)', async () => {
+    const editor = makeEditor()
+    const html = await render('/src/components/review/ResultTabs.jsx', { exportName: 'ResultTabs', props: { document: editor.state.document, page: editor.page(1), tab: 'unified', onTabChange: noop, query: '', onQueryChange: noop, history: noHistory, disabled: false, dispatch: noop, setPending: noop, onActivate: noop } })
+    assert.match(html, /doc-page__empty--action/)
+    assert.match(html, /result-tabs__count">[0٠]</)
+  })
+
+  test('a read-only document (approved, or without the lock) says so, and every control of the toolbar is disabled', async () => {
+    const { document, page } = content()
+    const html = await render('/src/components/review/ResultTabs.jsx', { exportName: 'ResultTabs', props: { document, page, tab: 'unified', onTabChange: noop, query: '', onQueryChange: noop, history: noHistory, disabled: true, dispatch: noop, setPending: noop, onActivate: noop } })
+    assert.match(html, /editor-notice/)
+    assert.match(html, /data-readonly="true"/)
+    assert.doesNotMatch(html, /doc-page__empty--action/)
+    const buttons = html.match(/<button[^>]*class="doc-tool[^>]*>/g) ?? []
+    assert.ok(buttons.length > 10)
+    assert.ok(buttons.every((button) => button.includes('disabled=""')), 'an enabled button in a read-only editor')
+    assert.doesNotMatch(html, /data-command="(move-up|delete-block|row-before)"/) // no block tools
+  })
+
+  test('a stored version is shown with the same tabs and NO history / search handler at all (the version viewer passes none)', async () => {
+    const { document, page } = content()
+    const html = await render('/src/components/review/ResultTabs.jsx', { exportName: 'ResultTabs', props: { document, page, tab: 'unified', onTabChange: noop, query: '', disabled: true, dispatch: noop, setPending: noop } })
+    assert.match(html, /data-readonly="true"/)
+    const buttons = html.match(/<button[^>]*class="doc-tool[^>]*>/g) ?? []
+    assert.ok(buttons.every((button) => button.includes('disabled=""')))
   })
 
   test('the JSON tab is always open, read only, and holds EVERY element of the page (so it stays consistent with the other tabs)', async () => {
@@ -222,39 +286,6 @@ describe('review tabs: Texts, Tables, Fields, JSON (decision 4)', () => {
     assert.doesNotMatch(html, /json-preview__toggle/) // no toggle: it is a tab
     for (const text of ['فقرة أولى', 'أحمد', 'ختم غير مصنف']) assert.ok(html.includes(text) || html.includes(JSON.stringify(text).slice(1, -1)) || html.includes(text.replace(/"/g, '&quot;')), text)
     assert.match(html, /&quot;pageNumber&quot;: 1/)
-  })
-
-  test('no AI / AI Edited / Manual label appears anywhere (decision 49), in either language', async () => {
-    for (const language of ['ar', 'en']) {
-      const all = (await Promise.all(['texts', 'tables', 'fields', 'json'].map((tab) => tabs(tab, language)))).join('')
-      assert.doesNotMatch(all, /أُضيف يدويًا|مستخرج بالذكاء الاصطناعي|مستخرج \(تجريبي\)|Added manually|Extracted by AI|AI Edited/)
-    }
-  })
-
-  test('an empty tab offers to add content of ITS kind only', async () => {
-    const editor = makeEditor()
-    const html = await render('/src/components/review/ResultTabs.jsx', { exportName: 'ResultTabs', props: { document: editor.state.document, page: editor.page(1), tab: 'tables', onTabChange: noop, query: '', disabled: false, dispatch: noop, setPending: noop, onActivate: noop } })
-    assert.match(html, /insert-point is-prominent/)
-    assert.doesNotMatch(html, /الجداول<span class="result-tabs__count">[^0٠]/)
-  })
-
-  test('a read-only document (approved, or without the lock) shows the tabs without editing controls', async () => {
-    const { document, page } = content()
-    const html = await render('/src/components/review/ResultTabs.jsx', { exportName: 'ResultTabs', props: { document, page, tab: 'texts', onTabChange: noop, query: '', disabled: true, dispatch: noop, setPending: noop, onActivate: noop } })
-    assert.match(html, /editor-notice/)
-    assert.doesNotMatch(html, /draggable="true"/)
-    assert.doesNotMatch(html, /class="insert-point/)
-  })
-
-  test('an element with coordinates offers "show on the page"; one without it works the same, without the button', async () => {
-    const editor = makeEditor()
-    const g = createSequentialIdGenerator(950)
-    const withLocation = { ...paragraph(g, 'له إحداثيات'), location: { x: 0.1, y: 0.1, width: 0.5, height: 0.1 } }
-    editor.dispatch({ type: 'elementAdded', pageNumber: 1, element: withLocation })
-    editor.dispatch({ type: 'elementAdded', pageNumber: 1, element: paragraph(g, 'بلا إحداثيات') })
-    const html = await render('/src/components/review/ResultTabs.jsx', { exportName: 'ResultTabs', props: { document: editor.state.document, page: editor.page(1), tab: 'texts', onTabChange: noop, query: '', disabled: false, dispatch: noop, setPending: noop, onActivate: noop } })
-    assert.equal((html.match(/إظهار على الصفحة/g) ?? []).length, 1)
-    assert.match(html, /بلا إحداثيات/)
   })
 })
 
@@ -281,6 +312,27 @@ describe('edit lock, state banner and processing status', () => {
     assert.match(html, /توجد تعديلات لم تُحفظ بعد/)
     assert.match(html, /بدء التحرير/)
     assert.doesNotMatch(await banner({ status: 'lost' }), /توجد تعديلات لم تُحفظ بعد/)
+  })
+
+  test('M2: a failed lock request is its own state (not "your lock ended"): read-only, with an explicit retry that runs onRequest', async () => {
+    const html = await banner({ status: 'error' }, { hasUnsaved: true })
+    assert.match(html, /data-lock="error"/)
+    assert.match(html, /تعذّر الحصول على قفل التحرير/)
+    assert.match(html, /إعادة المحاولة/)
+    assert.match(html, /توجد تعديلات لم تُحفظ بعد/)
+    assert.doesNotMatch(html, /انتهى قفل التحرير الخاص بك/)
+    assert.match(await banner({ status: 'error' }, {}, 'en'), /Try again/)
+  })
+
+  test('M2: a user who may not edit gets a clear notice and no button to take a lock', async () => {
+    const html = await banner({ status: 'unauthorized' })
+    assert.match(html, /data-lock="unauthorized"/)
+    assert.match(html, /لا تملك صلاحية تعديل هذا المستند/)
+    assert.doesNotMatch(html, /<button/)
+  })
+
+  test('M2: while the lock is being taken automatically the notice says so', async () => {
+    assert.match(await banner({ status: 'checking' }), /تلقائيًا/)
   })
 
   test('available and held', async () => {
@@ -366,7 +418,7 @@ describe('export dialog (decisions 8, 46)', () => {
   test('offers the four formats and the complete original as a separate download, and states the scope', async () => {
     const service = { isMock: true, exportDocument: noop, getOriginal: noop }
     const html = await render('/src/components/documents/ExportDialog.jsx', { exportName: 'ExportDialog', props: { item, onClose: noop, service } })
-    for (const format of ['docx', 'xlsx', 'pdf', 'json', 'original']) assert.match(html, new RegExp(`data-format="${format}"`))
+    for (const format of ['docx', 'xlsx', 'pdf', 'json', 'sql', 'original']) assert.match(html, new RegExp(`data-format="${format}"`))
     assert.match(html, /الصفحات المحددة والمعتمدة فقط، بترتيبها الأصلي/)
     assert.match(html, /رقم كل صفحة في المستند الأصلي/)
     assert.match(html, /المستند الأصلي الكامل \(بكل صفحاته\) متاح للتنزيل بشكل مستقل/)

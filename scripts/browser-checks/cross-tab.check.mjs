@@ -15,6 +15,7 @@ import { existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { launchBrowser, sleep } from './cdp.mjs'
+import { replaceText } from './harness.mjs'
 import { startStaticServer } from './static-server.mjs'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
@@ -104,21 +105,20 @@ try {
   await control('reset')
   await signIn(a, 'employee', 'fixture-employee')
   await b.goto(`${BASE}/corrections/review/fx-ready`)
-  await b.waitFor(`document.querySelector('textarea.editor-input, input.editor-input')`, { timeout: 30000 })
+  await b.waitFor(`document.querySelector('.doc-prose > p')`, { timeout: 30000 })
   await sleep(500)
   await control('fail-next', { status: 500, code: 'unknown', times: 1000 }) // tab B's saves fail, so its edit stays unsaved
-  await b.eval(`(() => { const el = document.querySelector('textarea.editor-input'); el.focus(); el.select() })()`)
-  await b.type(SECRET)
+  await replaceText(b, '.doc-prose > p', SECRET)
   await b.eval(`document.activeElement.blur()`)
-  await b.waitFor(`document.body.innerText.includes('${SECRET}') || [...document.querySelectorAll('textarea')].some((el) => el.value.includes('${SECRET}'))`, { timeout: 5000 })
+  await b.waitFor(`document.body.innerText.includes('${SECRET}') || [...document.querySelectorAll('.doc-prose > p')].some((el) => el.innerText.includes('${SECRET}'))`, { timeout: 5000 })
   await sleep(1500)
-  check('the edit is on screen and NOT saved (the save failed)', (await serverParagraph().catch(() => '')) !== SECRET && (await b.eval(`[...document.querySelectorAll('textarea')].some((el) => el.value === '${SECRET}')`)))
+  check('the edit is on screen and NOT saved (the save failed)', (await serverParagraph().catch(() => '')) !== SECRET && (await b.eval(`[...document.querySelectorAll('.doc-prose > p')].some((el) => el.innerText.trim() === '${SECRET}')`)))
 
   await a.click('a.sidebar__logout')
   await a.waitFor(`location.pathname === '/login'`, { timeout: 15000 })
   await b.waitFor(`document.querySelector('[data-auth-gate]')`, { timeout: 10000 }).catch(() => {})
   check('tab B shows the Arabic re-authentication screen (alertdialog) instead of the document', await b.eval(`Boolean(document.querySelector('[data-auth-gate="reauth"][role="alertdialog"]')) && document.body.innerText.includes('أُخفي محتوى المستند')`))
-  check('NO document content is visible or present: the editor is not in the DOM and the typed text is nowhere in the page', await b.eval(`!document.querySelector('.review-page') && !document.querySelector('textarea, input.editor-input') && !document.documentElement.innerHTML.includes('${SECRET}')`))
+  check('NO document content is visible or present: the editor is not in the DOM and the typed text is nowhere in the page', await b.eval(`!document.querySelector('.review-page') && !document.querySelector('.doc-prose') && !document.documentElement.innerHTML.includes('${SECRET}')`))
   check('the whole interface behind the gate is hidden and inert', await b.eval(`(() => { const shell = document.querySelector('.app-shell'); return Boolean(shell) && shell.hidden && shell.inert && getComputedStyle(shell).display === 'none' })()`))
   check('the screen states the memory-only preservation and the reload limit', await b.eval(`document.body.innerText.includes('ذاكرة هذا التبويب فقط') && document.body.innerText.includes('فستضيع هذه التعديلات')`))
   const storage = await b.eval(`(async () => { const databases = (await indexedDB.databases?.()) ?? []; return JSON.stringify({ local: { ...localStorage }, session: { ...sessionStorage }, databases: databases.map((db) => db.name) }) })()`)
@@ -159,7 +159,7 @@ try {
   await b.click('.reauth-gate button[type=submit]')
   await b.waitFor(`!document.querySelector('[data-auth-gate]') && document.querySelector('.review-page')`, { timeout: 25000 }).catch(() => {})
   check('the SAME user signs in again: the gate goes away and the review page is back', await b.eval(`!document.querySelector('[data-auth-gate]') && Boolean(document.querySelector('.review-page'))`))
-  check('the preserved edit is still in the editor, exactly as typed', await b.eval(`[...document.querySelectorAll('textarea')].some((el) => el.value === '${SECRET}')`))
+  check('the preserved edit is still in the editor, exactly as typed', await b.eval(`[...document.querySelectorAll('.doc-prose > p')].some((el) => el.innerText.trim() === '${SECRET}')`))
   for (const begin = Date.now(); Date.now() - begin < 12000 && (await serverParagraph().catch(() => '')) !== SECRET; await sleep(500));
   check('after the re-check the save was retried and the edit REACHED the server', (await serverParagraph().catch(() => '')) === SECRET)
 

@@ -14,6 +14,7 @@
 //   Approved. Soft-deleted documents are in neither list: the store hides them (decision 43).
 
 import { USER_ROLES } from '../../constants/roles.js'
+import { isOwnGuestDocument } from '../guest/guest.js'
 import { isDocumentApproved } from './approval.js'
 import { DOCUMENT_STATE, isArchived } from './lifecycle.js'
 
@@ -25,6 +26,8 @@ export const stateOf = (item) => item.state ?? (isDocumentApproved(item.approval
 // owner (legacy or unknown) is visible to administrators only.
 export function canViewDocument({ role, userId, ownerId }) {
   if (role === USER_ROLES.orgAdmin) return true
+  // Batch 2: a guest sees only the documents of THEIR OWN guest session (never an institutional document, never another guest's).
+  if (role === USER_ROLES.guest) return isOwnGuestDocument({ userId, ownerId })
   if (role !== USER_ROLES.employee) return false
   return ownerId !== null && ownerId !== undefined && ownerId === userId
 }

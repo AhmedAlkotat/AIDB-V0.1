@@ -9,7 +9,6 @@ import { ApprovalPanel } from '../components/review/ApprovalPanel.jsx'
 import { AttemptHistoryPanel } from '../components/review/AttemptHistoryPanel.jsx'
 import { ConfirmDialog } from '../components/review/ConfirmDialog.jsx'
 import { DocumentStateBanner } from '../components/review/DocumentStateBanner.jsx'
-import { EditorToolbar } from '../components/review/EditorToolbar.jsx'
 import { getHistoryShortcut, isModalDialogOpen } from '../components/review/historyShortcuts.js'
 import { LockBanner } from '../components/review/LockBanner.jsx'
 import { MockTools } from '../components/review/MockTools.jsx'
@@ -18,6 +17,7 @@ import { PageNavigator } from '../components/review/PageNavigator.jsx'
 import { PageReviewBar } from '../components/review/PageReviewBar.jsx'
 import { ProcessingPanel } from '../components/review/ProcessingPanel.jsx'
 import { ProcessingStatusView } from '../components/review/ProcessingStatusView.jsx'
+import { DEFAULT_RESULT_TAB } from '../components/review/resultTabs.js'
 import { ResultTabs } from '../components/review/ResultTabs.jsx'
 import { ReviewHeader } from '../components/review/ReviewHeader.jsx'
 import { SplitPane } from '../components/review/SplitPane.jsx'
@@ -55,7 +55,7 @@ function ReviewWorkspace({ session, record, summary, onReload }) {
   const original = useOriginalFile(record.id, record.file)
   const guard = useNavigationGuard(session)
   const [query, setQuery] = useState('')
-  const [tab, setTab] = useState('texts')
+  const [tab, setTab] = useState(DEFAULT_RESULT_TAB)
   const [highlight, setHighlight] = useState(null)
   const [isExporting, setIsExporting] = useState(false)
 
@@ -99,6 +99,25 @@ function ReviewWorkspace({ session, record, summary, onReload }) {
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [dispatch])
+
+  // Manual-UAT fix (M2): the user's presence keeps the edit lock alive and takes it again by itself after it ended (session.noteActivity). Plain
+  // DOM listeners on the window (capture, passive): pointer, keyboard, wheel, scroll, touch and the tab becoming visible again. Throttled to one
+  // call a second; nothing here reads or sends any content.
+  useEffect(() => {
+    let last = 0
+    function onActivity() {
+      if (globalThis.document?.visibilityState === 'hidden') return
+      const at = Date.now()
+      if (at - last < 1000) return
+      last = at
+      session.noteActivity()
+    }
+    const events = ['pointerdown', 'pointermove', 'keydown', 'wheel', 'scroll', 'touchstart', 'focus', 'visibilitychange']
+    for (const name of events) window.addEventListener(name, onActivity, { capture: true, passive: true })
+    return () => {
+      for (const name of events) window.removeEventListener(name, onActivity, { capture: true })
+    }
+  }, [session])
 
   // Retry the whole document WITHOUT a new upload (decision 11): pending work is saved first; the queue takes it
   // from there and this screen then shows the processing status.
@@ -183,18 +202,27 @@ function ReviewWorkspace({ session, record, summary, onReload }) {
               onKeep={() => session.discardCandidate(currentPage)}
             />
             <PageReviewBar page={page} isApproved={isApproved} isApprovalPending={view.approvalPending} isLockedOut={isLockedOut} hasPendingEdits={view.uncommittedCount > 0} onConfirm={() => session.confirmPageReview(currentPage)} />
-            <EditorToolbar
-              canUndo={selectUndoDepth(editor, currentPage) > 0}
-              canRedo={selectRedoDepth(editor, currentPage) > 0}
-              undoDepth={selectUndoDepth(editor, currentPage)}
-              redoDepth={selectRedoDepth(editor, currentPage)}
-              disabled={disabled}
-              onUndo={() => dispatch({ type: ACTION.undone, pageNumber: currentPage })}
-              onRedo={() => dispatch({ type: ACTION.redone, pageNumber: currentPage })}
+            <ResultTabs
+              document={document}
+              page={page}
+              tab={tab}
+              onTabChange={setTab}
               query={query}
               onQueryChange={setQuery}
-            />
-            <ResultTabs document={document} page={page} tab={tab} onTabChange={setTab} query={query} disabled={disabled} dispatch={dispatch} setPending={setPending} onActivate={activate} />
+              history={{
+                canUndo: selectUndoDepth(editor, currentPage) > 0,
+                canRedo: selectRedoDepth(editor, currentPage) > 0,
+                undoDepth: selectUndoDepth(editor, currentPage),
+                redoDepth: selectRedoDepth(editor, currentPage),
+                onUndo: () => dispatch({ type: ACTION.undone, pageNumber: currentPage }),
+                onRedo: () => dispatch({ type: ACTION.redone, pageNumber: currentPage }),
+              }}
+              // M2: reaching for a read-only page whose lock ended (or whose holder left) takes the lock again; nothing is typed before it is
+              // granted. A lock held by somebody else, a failure (explicit retry) and an unauthorized user are never retried by a click.
+              onEditAttempt={() => {
+                if (!isApproved && (view.lock?.status === 'lost' || view.lock?.status === 'available')) session.requestEditLock()
+              }}
+              disabled={disabled} dispatch={dispatch} setPending={setPending} onActivate={activate} />
           </section>
         }
       />

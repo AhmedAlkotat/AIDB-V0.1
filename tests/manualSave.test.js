@@ -5,6 +5,7 @@
 // the REAL review session on the temporary store (including a store that refuses saves). The button itself is clicked in
 // a real browser by scripts/browser-checks/review.check.mjs.
 
+import { realpathSync } from 'node:fs'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -179,7 +180,8 @@ describe('the confirmation with the REAL review session (the O-1 scenario)', () 
 })
 
 describe('the save indicator keeps its behaviour (rendered)', () => {
-  const root = process.cwd()
+  // Same drive-letter case as Node's own resolver (c:\ vs C:\), or React loads twice and hooks fail.
+  const root = realpathSync.native(process.cwd())
   const require = createRequire(`${root}/package.json`)
   const React = require('react')
   const { renderToString } = require('react-dom/server')
@@ -231,23 +233,12 @@ describe('the save indicator keeps its behaviour (rendered)', () => {
 
 describe('the favicon (O-3)', () => {
   const html = read('../index.html')
-  const svg = read('../public/favicon.svg')
   const ico = readFileSync(new URL('../public/favicon.ico', import.meta.url))
 
   test('index.html links the icon, so the browser does not ask for /favicon.ico and get a 404', () => {
-    assert.match(html, /<link rel="icon" type="image\/svg\+xml" href="\/favicon\.svg"\s*\/>/)
+    // Batch 2: the approved logo replaced the old SVG mark; the icon is a local PNG generated from it (tests/brandAssets.test.js).
+    assert.match(html, /<link rel="icon" type="image\/png" sizes="32x32" href="\/icons\/favicon-32\.png"\s*\/>/)
     assert.match(html, /<link rel="alternate icon" type="image\/x-icon" href="\/favicon\.ico"\s*\/>/)
-  })
-
-  test('the SVG is the brand mark: well formed, the brand teal of the stylesheet, a document, nothing external or executable', () => {
-    assert.match(svg, /^<svg [^>]*viewBox="0 0 64 64"/)
-    assert.match(svg, /<\/svg>\s*$/)
-    const opening = (svg.match(/<(rect|path)\b/g) ?? []).length
-    assert.equal((svg.match(/\/>/g) ?? []).length, opening) // every shape is closed
-    const teal = /--color-teal:\s*(#[0-9a-f]{6})/i.exec(read('../src/styles/global.css'))[1]
-    assert.ok(svg.toLowerCase().includes(`fill="${teal.toLowerCase()}"`), `the icon does not use the brand teal ${teal}`)
-    assert.doesNotMatch(svg, /<script|href=|url\(|https?:\/\/(?!www\.w3\.org)/i)
-    assert.ok(svg.length < 2000)
   })
 
   test('favicon.ico is a valid icon file of 16, 32 and 48 px images (PNG payloads) that match their directory entries', () => {

@@ -386,6 +386,23 @@ describe('edit lock', () => {
     assert.deepEqual(cleared, [7])
   })
 
+  test('M2: a poll answer that overlapped an acquire / renew / release of this service is dropped (an older "nobody holds it" never ends a lock just granted)', async () => {
+    let tick
+    let releasePoll
+    const pending = new Promise((resolve) => (releasePoll = resolve))
+    const { service } = make(
+      { 'GET /documents/d1/lock': () => pending.then(() => jsonResponse(null)), 'POST /documents/d1/lock': jsonResponse({ granted: true, lock: lock('me') }) },
+      { setIntervalImpl: (callback) => ((tick = callback), 1), clearIntervalImpl: () => {}, isActive: () => true },
+    )
+    const seen = []
+    service.subscribe('d1', (value) => seen.push(value?.holderId ?? null))
+    const polling = tick() // the poll is on its way ...
+    assert.equal((await service.acquire('d1')).granted, true) // ... the lock is granted meanwhile ...
+    releasePoll() // ... and the OLDER answer ("nobody") arrives afterwards
+    await polling
+    assert.deepEqual(seen, [], 'the stale answer was not reported')
+  })
+
   test('a failed poll changes nothing (the last known state stays; the server checks every write anyway); a hidden tab does not poll', async () => {
     let tick
     let active = false

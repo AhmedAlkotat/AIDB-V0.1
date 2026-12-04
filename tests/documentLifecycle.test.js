@@ -356,7 +356,7 @@ describe('what an export contains (decisions 8, 46)', () => {
   })
 
   test('the four formats, and file names that keep the document name with the right extension', () => {
-    assert.deepEqual([...EXPORT_FORMAT_LIST].sort(), ['docx', 'json', 'pdf', 'xlsx'])
+    assert.deepEqual([...EXPORT_FORMAT_LIST].sort(), ['docx', 'json', 'pdf', 'sql', 'xlsx'])
     assert.equal(buildExportFileName('تقرير.final.pdf', 'docx'), 'تقرير.final.docx')
     assert.equal(buildExportFileName('a/b:c*.pdf', 'json'), 'a_b_c_.json')
     assert.equal(buildExportFileName('', 'pdf'), 'document.pdf')

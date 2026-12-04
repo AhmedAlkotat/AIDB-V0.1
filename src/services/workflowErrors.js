@@ -17,6 +17,7 @@ export const WORKFLOW_ERROR = Object.freeze({
   noSuchVersion: 'noSuchVersion',
   revisionConflict: 'revisionConflict', // the document changed since it was loaded (lost-update / stale-approval protection)
   unsupportedFileType: 'unsupportedFileType', // only PDF, JPG, JPEG and PNG are accepted
+  guestLimitReached: 'guestLimitReached', // Batch 2: a guest session may hold only the number of documents the Admin set
   // The FRONTEND stopped waiting for a page result after its limit. The server's job was neither cancelled nor reported failed: it may
   // still be running or have finished. Never shown or recorded as a processing failure (see reviewSession.js).
   processingWaitTimedOut: 'processingWaitTimedOut',

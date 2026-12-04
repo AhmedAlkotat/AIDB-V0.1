@@ -46,6 +46,7 @@ export function createMockSettingsService({ context = getMockContext() } = {}) {
       ctx.run(ctx.requireAdmin, () => {
         const next = validated(section, values)
         const now = ctx.now()
+        const guestWasOn = section === 'guest' && ctx.guestSettings().enabled
         ctx.system.update((draft) => {
           draft.settings = normalizeSettings({ ...draft.settings, [section]: next })
           // The effect of the new policy, as the server's retention job would apply it.
@@ -55,6 +56,8 @@ export function createMockSettingsService({ context = getMockContext() } = {}) {
             draft.backups = draft.backups.filter((backup) => !doomed.has(backup.id))
           }
         })
+        // Switching guest mode off ends every guest session now and deletes its data (the sessions of other tabs end at their next request).
+        if (guestWasOn && !next.enabled) ctx.sweepGuestSessions()
         if (section === 'recycleBin') {
           for (const item of ctx.documents.listTrashed()) {
             if (isExpired(item.deletedAt, next, now)) ctx.documents.purge(item.id)

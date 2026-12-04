@@ -2,6 +2,92 @@
 // icon library dependency. Icons are decorative; give the surrounding
 // control an accessible label.
 const ICONS = {
+  bold: (
+    <>
+      <path d="M7 4h6a4 4 0 0 1 0 8H7z" />
+      <path d="M7 12h7a4 4 0 0 1 0 8H7z" />
+    </>
+  ),
+  italic: (
+    <>
+      <path d="M19 4h-9" />
+      <path d="M14 20H5" />
+      <path d="M15 4L9 20" />
+    </>
+  ),
+  underline: (
+    <>
+      <path d="M6 4v7a6 6 0 0 0 12 0V4" />
+      <path d="M4 21h16" />
+    </>
+  ),
+  alignLeft: (
+    <>
+      <path d="M4 6h16" />
+      <path d="M4 10h10" />
+      <path d="M4 14h16" />
+      <path d="M4 18h10" />
+    </>
+  ),
+  alignRight: (
+    <>
+      <path d="M4 6h16" />
+      <path d="M10 10h10" />
+      <path d="M4 14h16" />
+      <path d="M10 18h10" />
+    </>
+  ),
+  alignCenter: (
+    <>
+      <path d="M4 6h16" />
+      <path d="M7 10h10" />
+      <path d="M4 14h16" />
+      <path d="M7 18h10" />
+    </>
+  ),
+  alignJustify: (
+    <>
+      <path d="M4 6h16" />
+      <path d="M4 10h16" />
+      <path d="M4 14h16" />
+      <path d="M4 18h16" />
+    </>
+  ),
+  paragraph: (
+    <>
+      <path d="M13 4v16" />
+      <path d="M17 4v16" />
+      <path d="M19 4H9.5a4.5 4.5 0 0 0 0 9H13" />
+    </>
+  ),
+  table: (
+    <>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <path d="M3 10h18" />
+      <path d="M3 15h18" />
+      <path d="M9 4v16" />
+      <path d="M15 4v16" />
+    </>
+  ),
+  field: (
+    <>
+      <path d="M4 7h5" />
+      <path d="M4 12h5" />
+      <path d="M4 17h5" />
+      <path d="M13 7h7" />
+      <path d="M13 12h7" />
+      <path d="M13 17h7" />
+    </>
+  ),
+  cut: (
+    <>
+      <circle cx="6" cy="6" r="3" />
+      <circle cx="6" cy="18" r="3" />
+      <path d="M20 4L8.12 15.88" />
+      <path d="M14.47 14.48L20 20" />
+      <path d="M8.12 8.12L12 12" />
+    </>
+  ),
   dashboard: (
     <>
       <rect x="3" y="3" width="7" height="9" rx="1.5" />
@@ -320,6 +406,54 @@ const ICONS = {
     <>
       <path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 0 1 16 0z" />
       <circle cx="12" cy="10" r="3" />
+    </>
+  ),
+  camera: (
+    <>
+      <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
+      <circle cx="12" cy="13" r="4" />
+    </>
+  ),
+  flash: <path d="M13 2L3 14h9l-1 8 10-12h-9z" />,
+  crop: (
+    <>
+      <path d="M6 2v14a2 2 0 0 0 2 2h14" />
+      <path d="M18 22V8a2 2 0 0 0-2-2H2" />
+    </>
+  ),
+  // Drawn for left-to-right (start = left); give them className="icon--dir" so RTL mirrors them.
+  chevronStart: <path d="M15 18l-6-6 6-6" />,
+  chevronEnd: <path d="M9 18l6-6-6-6" />,
+  // Decision 53 (institutional capture stations)
+  smartphone: (
+    <>
+      <rect x="6" y="2" width="12" height="20" rx="2.5" />
+      <path d="M11 18h2" />
+    </>
+  ),
+  wifi: (
+    <>
+      <path d="M2 8.8a15 15 0 0 1 20 0" />
+      <path d="M5.5 12.5a10 10 0 0 1 13 0" />
+      <path d="M9 16.2a5 5 0 0 1 6 0" />
+      <path d="M12 20h.01" />
+    </>
+  ),
+  wifiOff: (
+    <>
+      <path d="M2 2l20 20" />
+      <path d="M8.5 16.4a5 5 0 0 1 6.6-.3" />
+      <path d="M5 12.6a10 10 0 0 1 5.2-2.5" />
+      <path d="M19 12.6a10 10 0 0 0-2.3-1.6" />
+      <path d="M2 8.8a15 15 0 0 1 4.2-2.7" />
+      <path d="M10.7 5.1A15 15 0 0 1 22 8.8" />
+      <path d="M12 20h.01" />
+    </>
+  ),
+  shield: (
+    <>
+      <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+      <path d="M9 12l2 2 4-4" />
     </>
   ),
 }

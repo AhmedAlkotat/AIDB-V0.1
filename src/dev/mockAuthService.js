@@ -11,7 +11,9 @@
 // employee management also writes to: a deactivated account cannot sign in or restore a
 // session, a changed password applies to the next sign-in, a new employee can sign in.
 
+import { USER_ROLES } from '../constants/roles.js'
 import { EMPLOYEE_STATUS } from '../domain/employee/employee.js'
+import { GUEST_END_REASON, guestOwnerId, isGuestSessionActive } from '../domain/guest/guest.js'
 import { AUTH_ERROR, AuthError } from '../services/authErrors.js'
 import { getMockAccounts, getMockAccountStore, MOCK_SESSION_KEY } from './mockAccountStore.js'
 import { getMockContext } from './mockContext.js'
@@ -21,6 +23,8 @@ export { getMockAccounts, MOCK_SESSION_KEY }
 const wait = (ms) => (ms > 0 ? new Promise((resolve) => setTimeout(resolve, ms)) : Promise.resolve())
 
 const toUser = (account) => ({ id: account.id, displayName: account.displayName, role: account.role })
+// A guest session is a temporary identity, never an account (see mockGuestStore.js). `session.expiresAt` is informational for the interface.
+const toGuestUser = (actor) => ({ id: actor.id, displayName: actor.displayName, role: USER_ROLES.guest, session: { expiresAt: actor.expiresAt } })
 
 // `storage`: where the dev session marker lives (default sessionStorage when it exists).
 // `latencyMs`: simulated server delay, so loading states are visible.
@@ -49,8 +53,34 @@ export function createMockAuthService({ storage = globalThis.sessionStorage, lat
       storage?.removeItem(MOCK_SESSION_KEY)
     },
 
+    // Batch 2: is the guest entry offered? (public: the login page asks before anybody is signed in.)
+    async getGuestAvailability() {
+      await wait(latencyMs)
+      context.sweepGuestSessions()
+      const { enabled, sessionMinutes } = context.guestSettings()
+      return { enabled, sessionMinutes }
+    },
+
+    // Batch 2: starts a temporary, isolated demonstration session. Refused while the Admin has guest mode off. No credential is involved and
+    // no account is created: the session is only a marker plus a record in the guest store.
+    async loginAsGuest() {
+      await wait(latencyMs)
+      context.sweepGuestSessions()
+      const guest = context.guestSettings()
+      if (!guest.enabled) throw new AuthError(AUTH_ERROR.guestDisabled)
+      const session = context.guestStore.create({ sessionMinutes: guest.sessionMinutes })
+      storage?.setItem(MOCK_SESSION_KEY, JSON.stringify({ guestSessionId: session.id }))
+      context.recordAudit({ category: 'authentication', action: 'guestSessionStarted', subject: `${guest.sessionMinutes}m` })
+      return toGuestUser({ id: guestOwnerId(session.id), displayName: 'ضيف تجريبي', expiresAt: session.expiresAt })
+    },
+
     async restoreSession() {
       await wait(latencyMs)
+      const marker = readMarker()
+      if (marker?.guestSessionId) {
+        const actor = context.currentActor() // ends (and cleans up) a session that expired or whose mode was switched off
+        return actor?.role === USER_ROLES.guest ? toGuestUser(actor) : null
+      }
       const account = accountStore.findByIdentifier(readMarker()?.identifier)
       if (!account || account.status !== EMPLOYEE_STATUS.active) return null
       return toUser(account)
@@ -80,6 +110,12 @@ export function createMockAuthService({ storage = globalThis.sessionStorage, lat
 
     async logout() {
       // The session ends at once; only the (simulated) server answer takes time.
+      // A GUEST session ending deletes everything it owned (Batch 2): documents, results, notifications.
+      const marker = readMarker()
+      if (marker?.guestSessionId) {
+        const session = context.guestStore.find(marker.guestSessionId)
+        if (session) context.cleanupGuestSession(session, isGuestSessionActive(session, context.now()) ? GUEST_END_REASON.signedOut : GUEST_END_REASON.expired)
+      }
       storage?.removeItem(MOCK_SESSION_KEY)
       await wait(latencyMs)
     },

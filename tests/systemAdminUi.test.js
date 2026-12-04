@@ -3,12 +3,14 @@
 // rendered to HTML through Vite's SSR loader (as in ui.test.js). Data-dependent states and
 // interactions run in a real browser: see scripts/browser-checks/admin.check.mjs.
 
+import { realpathSync } from 'node:fs'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { after, before, describe, test } from 'node:test'
 import { pathToFileURL } from 'node:url'
 
-const root = process.cwd()
+// The drive letter must have the case Node itself uses (c:\ vs C:\), or React loads twice (one copy per spelling) and hooks fail.
+const root = realpathSync.native(process.cwd())
 const require = createRequire(`${root}/package.json`)
 const React = require('react')
 const { renderToString } = require('react-dom/server')

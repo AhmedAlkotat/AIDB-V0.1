@@ -17,6 +17,8 @@ const KNOWN_ERROR_CODES = new Set([
   'INVALID_CONVERSION',
   'LAST_TABLE_ROW',
   'LAST_TABLE_COLUMN',
+  'LOCK_NOT_HELD',
+  'INVALID_ELEMENT',
 ])
 
 export function getErrorMessageKey(code) {

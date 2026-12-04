@@ -20,13 +20,15 @@ import { USER_ROLES } from '../constants/roles.js'
 
 // The server's role names -> the frontend's roles (the ONLY place that maps them, Q-A7). An unknown role is refused: the
 // frontend never guesses a privilege.
-const ROLE_OF = Object.freeze({ employee: USER_ROLES.employee, admin: USER_ROLES.orgAdmin })
+const ROLE_OF = Object.freeze({ employee: USER_ROLES.employee, admin: USER_ROLES.orgAdmin, guest: USER_ROLES.guest })
 
 function toUser(dto) {
   const role = Object.hasOwn(ROLE_OF, dto?.role) ? ROLE_OF[dto.role] : null
   if (!dto || typeof dto.id !== 'string' || dto.id === '' || typeof dto.displayName !== 'string' || !role) {
     throw new AuthError(AUTH_ERROR.unknown, 'The server sent an invalid user.')
   }
+  // A guest (Batch 2) also carries when its temporary session ends: informational for the interface, the server decides.
+  if (role === USER_ROLES.guest) return { id: dto.id, displayName: dto.displayName, role, session: { expiresAt: typeof dto.session?.expiresAt === 'string' ? dto.session.expiresAt : null } }
   return { id: dto.id, displayName: dto.displayName, role }
 }
 
@@ -45,6 +47,14 @@ function toLoginError(error) {
     if (error.code === API_ERROR.forbidden) return new AuthError(AUTH_ERROR.accountDisabled)
   }
   // Only the code goes any further: a transport message could echo request data.
+  const mapped = toAuthError(error)
+  return new AuthError(mapped.code, mapped.code)
+}
+
+// The guest entry has its own 403: guest mode is switched off (or not offered by this server).
+function toGuestError(error) {
+  if (error instanceof AuthError) return error
+  if (error instanceof ApiError && error.code === API_ERROR.forbidden) return new AuthError(AUTH_ERROR.guestDisabled)
   const mapped = toAuthError(error)
   return new AuthError(mapped.code, mapped.code)
 }
@@ -104,6 +114,36 @@ export function createHttpAuthService({ client = defaultClient, registerRefresh 
       } catch (error) {
         if (error?.name === 'AbortError') throw error
         throw toAuthError(error) // the server could not be asked: the store shows "failed" and offers a retry
+      }
+    },
+
+    // Batch 2 (PROPOSED, docs/guest-demonstration-mode.md): is the guest entry offered? The login page asks before anybody is signed in. Anything
+    // but a clear "enabled: true" (an old server, a network failure) means NOT offered: the interface never shows an entry the server did not confirm.
+    async getGuestAvailability({ signal } = {}) {
+      try {
+        const body = await client.get('/auth/guest/availability', { skipAuth: true, handleUnauthorized: false, signal })
+        return { enabled: body?.enabled === true, sessionMinutes: Number.isInteger(body?.sessionMinutes) ? body.sessionMinutes : null }
+      } catch (error) {
+        if (error?.name === 'AbortError') throw error
+        return { enabled: false, sessionMinutes: null }
+      }
+    },
+
+    // Batch 2: starts a temporary, isolated guest session. No credential, no account; the server answers like a sign-in (access token in the body,
+    // refresh cookie) with a user whose role is `guest`. The frontend never invents a guest session.
+    async loginAsGuest() {
+      clearToken()
+      try {
+        const body = await client.post('/auth/guest', undefined, { skipAuth: true, handleUnauthorized: false })
+        const { token, user } = readSession(body)
+        if (user.role !== USER_ROLES.guest) throw new AuthError(AUTH_ERROR.unknown, 'The server did not start a guest session.')
+        setToken(token)
+        knownUserId = user.id
+        cookieBelongsToAnotherUser = false
+        return user
+      } catch (error) {
+        clearToken()
+        throw toGuestError(error)
       }
     },
 

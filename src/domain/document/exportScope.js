@@ -7,12 +7,12 @@
 //     (`sourcePage`), also when only some pages of the PDF were selected;
 //   - the complete original document is a separate download (decision 46), never an export.
 //
-// Formats: Word, Excel, PDF and JSON (decision 8). Producing Word/Excel/PDF files needs a server
-// (Batch E); only the dataset and the JSON text can be built here.
+// Formats: Word, Excel, PDF and JSON (decision 8) and SQL (Batch 2). Producing Word/Excel/PDF files needs a server
+// (Batch E); only the dataset and the JSON and SQL text can be built here (sqlExport.js: PostgreSQL, a PROPOSED portable export schema).
 
 import { PAGE_UI_STATUS, getPageUiStatus } from './pageStatus.js'
 
-export const EXPORT_FORMAT = Object.freeze({ docx: 'docx', xlsx: 'xlsx', pdf: 'pdf', json: 'json' })
+export const EXPORT_FORMAT = Object.freeze({ docx: 'docx', xlsx: 'xlsx', pdf: 'pdf', json: 'json', sql: 'sql' })
 export const EXPORT_FORMAT_LIST = Object.freeze(Object.values(EXPORT_FORMAT))
 
 export const EXPORT_FORMAT_INFO = Object.freeze({
@@ -20,6 +20,7 @@ export const EXPORT_FORMAT_INFO = Object.freeze({
   xlsx: { extension: 'xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' },
   pdf: { extension: 'pdf', mimeType: 'application/pdf' },
   json: { extension: 'json', mimeType: 'application/json' },
+  sql: { extension: 'sql', mimeType: 'application/sql' },
 })
 
 // A page is exported when it is part of the selection and approved (reviewed). Approving a
@@ -50,6 +51,9 @@ export function buildExportFileName(documentName, format) {
   const base = String(documentName ?? 'document').replace(/\.[^./\\]+$/, '').replace(/[\\/:*?"<>|]+/g, '_').trim() || 'document'
   return `${base}.${EXPORT_FORMAT_INFO[format].extension}`
 }
+
+// The SQL file of the dataset (see sqlExport.js).
+export { buildSqlExport } from './sqlExport.js'
 
 export function buildJsonExport(dataset, { version = null } = {}) {
   return JSON.stringify({ version, ...dataset }, null, 2)

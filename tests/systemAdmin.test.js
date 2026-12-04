@@ -90,8 +90,8 @@ function addTrashed(w, id) {
 }
 
 describe('settings rules', () => {
-  test('there are five sections, eight audit categories, and the defaults are valid', () => {
-    assert.deepEqual([...SETTINGS_SECTIONS], ['uploads', 'recycleBin', 'audit', 'backups', 'storage'])
+  test('there are six sections (Batch 2: +guest), eight audit categories, and the defaults are valid', () => {
+    assert.deepEqual([...SETTINGS_SECTIONS], ['uploads', 'recycleBin', 'audit', 'backups', 'storage', 'guest'])
     assert.equal(SETTINGS_AUDIT_CATEGORIES.length, 8)
     assert.deepEqual([...AUDIT_CATEGORIES], [...SETTINGS_AUDIT_CATEGORIES])
     for (const section of SETTINGS_SECTIONS) assert.deepEqual(validateSettingsSection(section, DEFAULT_SETTINGS[section]), {}, section)

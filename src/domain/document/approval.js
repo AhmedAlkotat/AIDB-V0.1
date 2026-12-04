@@ -58,7 +58,7 @@ export function getApprovalEligibility({ document, saveStatus, activeProcessingC
   if (!progress.isComplete) blockers.push(APPROVAL_BLOCKER.pagesNotReviewed)
   if (saveStatus !== SAVE_STATUS.saved) blockers.push(APPROVAL_BLOCKER.unsavedChanges)
   if (activeProcessingCount > 0) blockers.push(APPROVAL_BLOCKER.processingActive)
-  if (!canRoleApprove(role) || (role === USER_ROLES.employee && !isOwner)) blockers.push(APPROVAL_BLOCKER.noPermission)
+  if (!canRoleApprove(role) || (role !== USER_ROLES.orgAdmin && !isOwner)) blockers.push(APPROVAL_BLOCKER.noPermission)
   if (!holdsLock) blockers.push(APPROVAL_BLOCKER.editLock)
 
   return {

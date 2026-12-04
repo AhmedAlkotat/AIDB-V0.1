@@ -14,6 +14,7 @@ import {
   SOURCE_KIND_LIST,
   SUPPORTED_SCHEMA_VERSIONS,
 } from './schema.js'
+import { findFormatProblems, FORMAT_KIND, formatKindOf, textLengths } from './format.js'
 import { isJsonValue, isPlainObject } from './utils.js'
 
 const DOCUMENT_KEYS = ['schemaVersion', 'id', 'file', 'selectedPages', 'pages']
@@ -33,6 +34,15 @@ const CONTENT_KEYS = {
   [ELEMENT_TYPES.unclassified]: ['text', 'raw'],
 }
 
+// Optional content keys (M1, PROPOSED extension: ./format.js). They may be absent (every older document) and are never required.
+const OPTIONAL_CONTENT_KEYS = {
+  [ELEMENT_TYPES.heading]: ['format'],
+  [ELEMENT_TYPES.paragraph]: ['format'],
+  [ELEMENT_TYPES.table]: [],
+  [ELEMENT_TYPES.field]: ['format'],
+  [ELEMENT_TYPES.unclassified]: ['format'],
+}
+
 function createReporter() {
   const errors = []
   return {
@@ -48,14 +58,14 @@ const isNonNegativeInteger = (value) => Number.isInteger(value) && value >= 0
 // Paths are relative to the validated root; the document root itself is ''.
 const join = (path, key) => (path === '' ? key : `${path}.${key}`)
 
-// Reports unknown and missing keys. Returns false when `value` is not an object.
-function checkObject(value, path, keys, report) {
+// Reports unknown and missing keys (`optional` keys may be absent). Returns false when `value` is not an object.
+function checkObject(value, path, keys, report, optional = []) {
   if (!isPlainObject(value)) {
     report.add(ERROR_CODE.malformed, path, 'Expected an object.')
     return false
   }
   for (const key of Object.keys(value)) {
-    if (!keys.includes(key)) report.add(ERROR_CODE.unknownKey, join(path, key), `Unknown key "${key}".`)
+    if (!keys.includes(key) && !optional.includes(key)) report.add(ERROR_CODE.unknownKey, join(path, key), `Unknown key "${key}".`)
   }
   for (const key of keys) {
     if (!Object.hasOwn(value, key)) report.add(ERROR_CODE.missingField, join(path, key), `Missing required key "${key}".`)
@@ -78,6 +88,12 @@ function claimId(registry, id, path, report) {
 
 function validateString(value, path, report, label) {
   if (typeof value !== 'string') report.add(ERROR_CODE.invalidValue, path, `${label} must be a string.`)
+}
+
+function validateFormat(format, kind, lengths, path, report) {
+  for (const problem of findFormatProblems(format, kind, lengths)) {
+    report.add(ERROR_CODE.invalidValue, problem.path === '' ? path : `${path}.${problem.path}`, problem.message)
+  }
 }
 
 function validateTable(content, path, report, registry) {
@@ -104,16 +120,23 @@ function validateTable(content, path, report, registry) {
     }
     row.cells.forEach((cell, cellIndex) => {
       const cellPath = `${rowPath}.cells[${cellIndex}]`
-      if (!checkObject(cell, cellPath, ['id', 'text'], report)) return
+      if (!checkObject(cell, cellPath, ['id', 'text'], report, ['format'])) return
       if (Object.hasOwn(cell, 'id')) claimId(registry, cell.id, `${cellPath}.id`, report)
       if (Object.hasOwn(cell, 'text')) validateString(cell.text, `${cellPath}.text`, report, 'Cell text')
+      if (Object.hasOwn(cell, 'format') && typeof cell.text === 'string') validateFormat(cell.format, FORMAT_KIND.cell, { text: cell.text.length }, `${cellPath}.format`, report)
     })
   })
 }
 
 function validateContent(type, content, path, report, registry) {
-  if (!checkObject(content, path, CONTENT_KEYS[type], report)) return
+  if (!checkObject(content, path, CONTENT_KEYS[type], report, OPTIONAL_CONTENT_KEYS[type])) return
   const has = (key) => Object.hasOwn(content, key)
+  // The optional format is judged against the text it formats (only when that text is itself a string; otherwise that is reported already).
+  const formatKind = formatKindOf(type)
+  if (has('format') && formatKind) {
+    const textsAreStrings = formatKind === FORMAT_KIND.field ? typeof content.key === 'string' && typeof content.value === 'string' : typeof content.text === 'string'
+    if (textsAreStrings) validateFormat(content.format, formatKind, textLengths(formatKind, content), `${path}.format`, report)
+  }
   switch (type) {
     case ELEMENT_TYPES.heading:
       if (has('text')) validateString(content.text, `${path}.text`, report, 'Heading text')

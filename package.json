@@ -11,11 +11,21 @@
     "test": "node --test \"tests/**/*.test.js\"",
     "assets:pdfjs": "node scripts/sync-pdfjs-assets.mjs",
     "check:browser": "node scripts/browser-checks/run-all.mjs",
-    "check:browser:self-contained": "node scripts/browser-checks/http-mode.check.mjs && node scripts/browser-checks/offline.check.mjs && node scripts/browser-checks/pdf-offline.check.mjs && node scripts/browser-checks/cross-tab.check.mjs && node scripts/browser-checks/csp.check.mjs",
-    "contract-server": "node scripts/contract-server/server.mjs"
+    "check:browser:self-contained": "node scripts/browser-checks/http-mode.check.mjs && node scripts/browser-checks/auto-lock.check.mjs && node scripts/browser-checks/manual-uat-http.check.mjs && node scripts/browser-checks/offline.check.mjs && node scripts/browser-checks/pdf-offline.check.mjs && node scripts/browser-checks/cross-tab.check.mjs && node scripts/browser-checks/csp.check.mjs && node scripts/browser-checks/camera-capture.check.mjs && node scripts/browser-checks/capture-station.check.mjs && node scripts/browser-checks/capture-assist.check.mjs",
+    "contract-server": "node scripts/contract-server/server.mjs",
+    "contract-server:auto": "node scripts/contract-server/server.mjs --auto-process"
   },
   "dependencies": {
+    "pdf-lib": "1.17.1",
     "pdfjs-dist": "6.5.438",
+    "prosemirror-commands": "1.7.2",
+    "prosemirror-gapcursor": "1.4.1",
+    "prosemirror-keymap": "1.2.3",
+    "prosemirror-model": "1.25.13",
+    "prosemirror-state": "1.4.4",
+    "prosemirror-tables": "1.8.5",
+    "prosemirror-transform": "1.12.7",
+    "prosemirror-view": "1.44.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-router": "^7.18.5"

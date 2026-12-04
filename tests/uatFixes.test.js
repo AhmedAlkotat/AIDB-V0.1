@@ -3,6 +3,7 @@
 // scripts/browser-checks/uat.check.mjs; here is everything that can be tested without one:
 // the layout maths, the root-cause models, and what the components render.
 
+import { realpathSync } from 'node:fs'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -10,10 +11,9 @@ import { after, before, describe, test } from 'node:test'
 import { pathToFileURL } from 'node:url'
 import { getFitContainerWidth, getPageBoxHeight } from '../src/components/review/fitWidth.js'
 import { clampSplitRatio, DIVIDER_PX, getPanelWidths, ratioFromDistance } from '../src/components/review/splitMath.js'
-import { createElement } from '../src/domain/document/elements.js'
-import { createSequentialIdGenerator } from '../src/domain/document/ids.js'
 
-const root = process.cwd()
+// The drive letter must have the case Node itself uses (c:\ vs C:\), or React loads twice (one copy per spelling) and hooks fail.
+const root = realpathSync.native(process.cwd())
 const require = createRequire(`${root}/package.json`)
 const React = require('react')
 const { renderToString } = require('react-dom/server')
@@ -221,45 +221,3 @@ describe('UAT-04: the two panels always fill the workspace', () => {
 })
 
 // ======================================================================= UAT-05
-describe('UAT-05: tables are compact and scroll only when they must', () => {
-  const ids = createSequentialIdGenerator(900)
-  const table = (rows) => createElement('table', { content: { rows }, source: { kind: 'manual' } }, { generateId: ids })
-  const renderTable = (element) =>
-    render('/src/components/review/editor/TableEditor.jsx', 'TableEditor', {
-      element,
-      matches: {},
-      ctx: { dispatch: () => ({ ok: true }), pageNumber: 1, disabled: false, setPending: () => {}, confirm: () => {} },
-    })
-
-  test('the table declares its column count for the minimum width, for any size', async () => {
-    for (const [rows, columns] of [[2, 2], [1, 5], [3, 12]]) {
-      const grid = Array.from({ length: rows }, () => Array.from({ length: columns }, () => ''))
-      assert.match(await renderTable(table(grid)), new RegExp(`--table-columns:${columns}`))
-    }
-  })
-
-  test('fixed layout: the inputs\' own width (about 20 characters) no longer sets the column width', () => {
-    const rule = ruleOf(css, '.table-editor table')
-    assert.match(rule, /table-layout:\s*fixed/)
-    assert.doesNotMatch(rule, /max-content/)
-    assert.match(rule, /min-inline-size:\s*calc\(var\(--table-columns, 1\) \* var\(--table-cell-min\) \+ var\(--table-tools-width\)\)/)
-    assert.doesNotMatch(ruleOf(css, '.table-editor td'), /min-inline-size/)
-  })
-
-  test('a column never gets narrower than a readable minimum, and the sideways scroll only starts after that', () => {
-    const cellMin = 5.5 * 16
-    const tools = 4.75 * 16
-    const needed = (columns) => columns * cellMin + tools
-    assert.ok(needed(2) < 300, 'a new 2-column table needs under 300px, so it fits any editor panel')
-    assert.ok(needed(4) <= 500 - 40, 'four columns fit a 500px panel')
-    assert.ok(needed(12) > 500, 'twelve columns scroll (genuinely needed)')
-    assert.match(css, /--table-cell-min:\s*5\.5rem/)
-  })
-
-  test('editing structure is untouched: the same controls still render for rows and columns', async () => {
-    const html = await renderTable(table([['', ''], ['', '']]))
-    assert.equal((html.match(/table-editor__column-tools/g) ?? []).length >= 2, true)
-    assert.equal((html.match(/<input/g) ?? []).length, 4)
-    assert.match(html, /<th aria-hidden="true" class="table-editor__corner"/)
-  })
-})

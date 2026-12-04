@@ -7,6 +7,7 @@ import { useMediaQuery } from '../../hooks/useMediaQuery.js'
 import { useTranslation } from '../../hooks/useTranslation.js'
 import { findNavigationItem } from '../../routes/navigation.js'
 import { ROUTES } from '../../routes/paths.js'
+import { GuestNotice } from './GuestNotice.jsx'
 import { Header } from './Header.jsx'
 import { Sidebar } from './Sidebar.jsx'
 
@@ -120,6 +121,7 @@ export function AppLayout() {
           menuButtonRef={menuButtonRef}
           headerRef={headerRef}
         />
+        <GuestNotice />
         <main id="main-content" className={`app-content${isReviewPage ? ' app-content--wide' : ''}`} tabIndex={-1}>
           <Outlet />
         </main>

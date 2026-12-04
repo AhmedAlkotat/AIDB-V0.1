@@ -5,7 +5,7 @@ import { Alert } from '../components/common/Alert.jsx'
 import { BrandLogo } from '../components/layout/BrandLogo.jsx'
 import { LanguageSwitcher } from '../components/layout/LanguageSwitcher.jsx'
 import { AUTH_ERROR } from '../services/authErrors.js'
-import { LOGGED_OUT_ELSEWHERE, SESSION_EXPIRED } from '../state/auth/authStore.js'
+import { GUEST_SESSION_ENDED, LOGGED_OUT_ELSEWHERE, SESSION_EXPIRED } from '../state/auth/authStore.js'
 import { useAuth } from '../hooks/useAuth.js'
 import { useTranslation } from '../hooks/useTranslation.js'
 import { ROUTES } from '../routes/paths.js'
@@ -16,15 +16,26 @@ import { getPostLoginPath } from '../routes/routeAccess.js'
 // ("username"): whether the backend uses a username or an email is still to be agreed.
 export default function LoginPage() {
   const { t } = useTranslation()
-  const { status, error, isSubmitting, login, clearError, devAccounts, devReset } = useAuth()
+  const { status, error, isSubmitting, login, loginAsGuest, getGuestAvailability, clearError, devAccounts, devReset } = useAuth()
   const location = useLocation()
   const [identifier, setIdentifier] = useState('')
   const [password, setPassword] = useState('')
   const passwordRef = useRef(null)
+  // Batch 2: the guest entry is offered only when the server confirms that the Admin enabled it (nothing is shown while that is unknown).
+  const [guest, setGuest] = useState({ enabled: false, sessionMinutes: null })
 
   useEffect(() => {
     document.title = `${t('auth.login.title')} | ${t('app.name')}`
   }, [t])
+
+  useEffect(() => {
+    if (!getGuestAvailability || status !== 'unauthenticated') return undefined
+    const controller = new AbortController()
+    getGuestAvailability({ signal: controller.signal })
+      .then((answer) => setGuest(answer))
+      .catch(() => {})
+    return () => controller.abort()
+  }, [getGuestAvailability, status])
 
   if (status === 'authenticated') {
     const target = getPostLoginPath(location.state?.from, {
@@ -71,7 +82,7 @@ export default function LoginPage() {
           <p className="auth-card__subtitle">{t('auth.login.subtitle')}</p>
 
           {error && (
-            <Alert tone={error === SESSION_EXPIRED || error === LOGGED_OUT_ELSEWHERE ? 'warning' : 'error'}>{t(`auth.errors.${error}`)}</Alert>
+            <Alert tone={error === SESSION_EXPIRED || error === LOGGED_OUT_ELSEWHERE || error === GUEST_SESSION_ENDED ? 'warning' : 'error'}>{t(`auth.errors.${error}`)}</Alert>
           )}
 
           <form className="auth-form" onSubmit={handleSubmit} noValidate>
@@ -123,6 +134,26 @@ export default function LoginPage() {
               {t(isSubmitting ? 'auth.login.submitting' : 'auth.login.submit')}
             </button>
           </form>
+
+          {guest.enabled && typeof loginAsGuest === 'function' && (
+            <section className="auth-guest" aria-labelledby="guest-entry-title">
+              <p className="auth-guest__divider" aria-hidden="true">
+                <span>{t('auth.login.guest.or')}</span>
+              </p>
+              <h2 id="guest-entry-title" className="auth-guest__title">
+                <span className="badge badge--demo">{t('auth.login.guest.badge')}</span>
+                {t('auth.login.guest.title')}
+              </h2>
+              <p className="auth-guest__note">
+                {t('auth.login.guest.note')}
+                {guest.sessionMinutes !== null && <> {t('auth.login.guest.duration', { minutes: guest.sessionMinutes })}</>}
+              </p>
+              <button type="button" className="button button--secondary auth-guest__action" data-action="guest-login" disabled={isSubmitting} onClick={() => loginAsGuest()}>
+                {isSubmitting && <span className="spinner" aria-hidden="true" />}
+                {t(isSubmitting ? 'auth.login.guest.starting' : 'auth.login.guest.action')}
+              </button>
+            </section>
+          )}
 
           {devAccounts?.length > 0 && (
             <div className="auth-dev">

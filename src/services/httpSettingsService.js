@@ -6,7 +6,7 @@
 import { apiClient as defaultClient } from './apiClient.js'
 import { toSystemError } from './apiErrors.js'
 import { createCaller, expectBody, isObject } from './httpSupport.js'
-import { coerceSection, getEmployeeLimits, normalizeSettings, SETTINGS_SECTIONS } from '../domain/settings/settings.js'
+import { coerceSection, getEmployeeLimits, normalizeSettings, REQUIRED_SETTINGS_SECTIONS, SETTINGS_SECTIONS } from '../domain/settings/settings.js'
 import { getStorageLevel, getUsedPercent } from '../domain/storage/storage.js'
 import { SYSTEM_ERROR, SystemError } from './systemErrors.js'
 
@@ -19,7 +19,7 @@ const sectionPath = (section) => {
 // The settings answer must hold every section; the optional keys of a section are filled by normalizeSettings (the same
 // function the screens always used). A missing section is a malformed answer, not something to fill with defaults.
 function toSettings(body) {
-  expectBody(body, (value) => isObject(value) && SETTINGS_SECTIONS.every((section) => isObject(value[section])), 'settings answer')
+  expectBody(body, (value) => isObject(value) && REQUIRED_SETTINGS_SECTIONS.every((section) => isObject(value[section])), 'settings answer')
   return normalizeSettings(body)
 }
 

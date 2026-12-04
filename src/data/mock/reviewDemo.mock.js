@@ -55,6 +55,10 @@ function buildApproved() {
 
 // Idempotent: creates the demo documents only once per store.
 export function seedDemoReviewDocuments(store) {
+  // A reload brings the saved records back (src/dev/mockStorePersistence.js); a demonstration document whose original file could not be restored
+  // gets its (generated) file again, its saved content untouched.
+  if (store.has(DEMO_REVIEW_IDS.toReview) && !store.peek?.(DEMO_REVIEW_IDS.toReview)?.file) store.attachFile?.(DEMO_REVIEW_IDS.toReview, buildToReview().file)
+  if (store.has(DEMO_REVIEW_IDS.approved) && !store.peek?.(DEMO_REVIEW_IDS.approved)?.file) store.attachFile?.(DEMO_REVIEW_IDS.approved, buildApproved().file)
   if (!store.has(DEMO_REVIEW_IDS.toReview)) {
     const { file, snapshot } = buildToReview()
     store.create({
