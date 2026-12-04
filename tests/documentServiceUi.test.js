@@ -4,6 +4,7 @@
 // simulation), and the same loading/missing/forbidden decisions the review screen relies on. The asynchronous behaviour
 // (stale answers, cancellation, failures) is tested without React in liveResource.test.js.
 
+import { realpathSync } from 'node:fs'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { after, before, describe, test } from 'node:test'
@@ -11,7 +12,8 @@ import { pathToFileURL } from 'node:url'
 import { createMemoryDocumentStore } from '../src/services/documentStore.js'
 import { makeSnapshot } from './sessionHelpers.js'
 
-const root = process.cwd()
+// The drive letter must have the case Node itself uses (c:\ vs C:\), or React loads twice (one copy per spelling) and hooks fail.
+const root = realpathSync.native(process.cwd())
 const require = createRequire(`${root}/package.json`)
 const React = require('react')
 const { renderToString } = require('react-dom/server')

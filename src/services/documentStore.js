@@ -20,6 +20,7 @@
 //   listTrashed()        -> summaries of the hidden documents (with deletedAt / deletedBy)
 //   restoreFromTrash(id) -> shows it again;  purge(id) -> removes it for good (bin only)
 //   updateMeta(id, patch) -> merges workflow metadata (see "Workflow metadata" below); synchronous
+//   exportRecords() / importRecords(list) / attachFile(id, file)  -> development simulation only: survive a reload (src/dev/mockStorePersistence.js)
 //   reset()              -> forgets every record (used when the signed-in user changes,
 //                           so one user's documents never reach the next session)
 //
@@ -233,6 +234,22 @@ export function createMemoryDocumentStore({ now = () => new Date().toISOString()
     },
 
     // Permanent deletion: only for a document that is already in the bin.
+    // Batch 2: the end of a guest session deletes EVERYTHING the session owned, for good and without the recycle bin (a guest's data is
+    // never kept). Subscribers are told once, so the processing queue stops the work of every removed document safely (decision 45).
+    // Returns how many documents were removed.
+    removeOwnedBy(ownerId) {
+      if (ownerId === null || ownerId === undefined || ownerId === '') return 0
+      let removed = 0
+      for (const [id, record] of [...records]) {
+        if (record.ownerId === ownerId) {
+          records.delete(id)
+          removed += 1
+        }
+      }
+      if (removed > 0) notify()
+      return removed
+    },
+
     purge(id) {
       const record = records.get(id)
       if (!record || !record.deletedAt) throw new StorageError(STORAGE_ERROR.notFound, `No deleted document with ID "${id}".`)
@@ -340,6 +357,20 @@ export function createMemoryDocumentStore({ now = () => new Date().toISOString()
       records.clear()
       simulateFailure = false
       notify()
+    },
+
+    // Development simulation only (src/dev/mockStorePersistence.js): lets the in-browser simulation of the server survive a page reload in the
+    // same browser tab. `exportRecords` hands out the live records (the caller serializes them at once and keeps nothing); `importRecords`
+    // puts previously exported records back (it never replaces a record that already exists). `attachFile` gives a record whose original
+    // file could not be restored its file again. Not part of any production code path.
+    exportRecords: () => [...records.values()],
+    importRecords(list) {
+      for (const record of list) if (record?.id && !records.has(record.id)) records.set(record.id, record)
+      notify()
+    },
+    attachFile(id, file) {
+      const record = records.get(id)
+      if (record && !record.file) record.file = file
     },
 
     // For tests and the labelled demo tools: make every save fail.

@@ -1,0 +1,819 @@
+/* M1: the document editor — ONE continuous white surface, edited in place (src/components/review/editor/DocumentEditor.jsx).
+   No inline styles anywhere (the production CSP forbids them): alignment and size are data attributes the editor writes and these rules read. */
+
+.doc-editor {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+}
+
+/* ---- The toolbar: ONE, sticky, wraps (never overflows) in a narrow pane ---------------------------------------------- */
+.doc-toolbar {
+  position: sticky;
+  inset-block-start: var(--app-header-height);
+  z-index: 6;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md) var(--radius-md) 0 0;
+  background: var(--color-surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.doc-toolbar__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  padding: 6px 8px;
+}
+
+.doc-toolbar__group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding-inline-end: 8px;
+  border-inline-end: 1px solid var(--color-border);
+}
+
+.doc-tool {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-inline-size: 34px;
+  block-size: 34px;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  font-size: 0.84rem;
+  cursor: pointer;
+}
+
+.doc-tool--text {
+  padding: 0 10px;
+  white-space: nowrap;
+}
+
+.doc-tool:hover:not(:disabled) {
+  background: var(--color-navy-50);
+}
+
+.doc-tool:focus-visible,
+.doc-select select:focus-visible {
+  outline: 2px solid var(--color-teal-700);
+  outline-offset: 1px;
+}
+
+.doc-tool.is-on {
+  border-color: var(--color-teal-700);
+  background: var(--color-teal-50);
+  color: var(--color-teal-800);
+}
+
+.doc-tool:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.doc-tool--danger:hover:not(:disabled) {
+  background: var(--color-danger-50);
+  color: var(--color-danger);
+}
+
+.doc-tool__count {
+  min-inline-size: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--color-navy-50);
+  font-size: 0.7rem;
+  text-align: center;
+}
+
+.doc-select select {
+  block-size: 34px;
+  max-inline-size: 150px;
+  padding: 0 8px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: 0.84rem;
+}
+
+.doc-select--size select {
+  max-inline-size: 84px;
+}
+
+.doc-toolbar__search {
+  display: flex;
+  flex: 1 1 150px;
+  align-items: center;
+  gap: 6px;
+  min-inline-size: 120px;
+  max-inline-size: 260px;
+  margin-inline-start: auto;
+  color: var(--color-text-muted);
+}
+
+.doc-toolbar__search input {
+  flex: 1;
+  min-inline-size: 0;
+  block-size: 34px;
+}
+
+/* The tools of the block under the caret: a fixed-height line, so nothing below moves when it fills in. */
+.doc-toolbar__context {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-block-size: 42px;
+  padding: 4px 8px;
+  border-block-start: 1px solid var(--color-border);
+  background: var(--color-navy-50);
+  font-size: 0.82rem;
+  color: var(--color-text-muted);
+}
+
+.doc-toolbar__selected {
+  margin-inline-end: 4px;
+}
+
+.doc-toolbar__table {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  padding-inline-start: 8px;
+  border-inline-start: 1px solid var(--color-border);
+}
+
+/* ---- The page ------------------------------------------------------------------------------------------------------- */
+.doc-page {
+  position: relative;
+  min-block-size: 320px;
+  padding: 24px clamp(14px, 4%, 36px) 32px;
+  border: 1px solid var(--color-border);
+  border-block-start: 0;
+  border-radius: 0 0 var(--radius-md) var(--radius-md);
+  background: #fff;
+  box-shadow: var(--shadow-sm);
+  --default-cell-min-width: 56px;
+}
+
+.doc-page[data-readonly] {
+  background: #fbfcfd;
+}
+
+.doc-page__empty {
+  position: absolute;
+  inset: 24px clamp(14px, 4%, 36px) auto;
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 0.95rem;
+}
+
+.doc-page__empty--action {
+  inset-block-end: 24px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  text-align: start;
+  cursor: text;
+}
+
+.doc-prose {
+  min-block-size: 280px;
+  outline: none;
+  color: var(--color-text);
+  font-size: 1.02rem;
+  line-height: 1.95;
+  overflow-wrap: anywhere;
+}
+
+/* Blocks sit one after the other like the lines of a document: a small, even rhythm and no frames. */
+.doc-prose p,
+.doc-prose .doc-unclassified {
+  margin: 0 0 0.45em;
+}
+
+.doc-prose h1,
+.doc-prose h2,
+.doc-prose h3,
+.doc-prose h4,
+.doc-prose h5,
+.doc-prose h6 {
+  margin: 0.7em 0 0.3em;
+  color: var(--color-navy);
+  font-weight: 700;
+  line-height: 1.5;
+}
+
+.doc-prose > :first-child {
+  margin-block-start: 0;
+}
+
+.doc-prose h1 { font-size: 1.75rem; }
+.doc-prose h2 { font-size: 1.5rem; }
+.doc-prose h3 { font-size: 1.3rem; }
+.doc-prose h4 { font-size: 1.15rem; }
+.doc-prose h5 { font-size: 1.05rem; }
+.doc-prose h6 { font-size: 1rem; }
+
+/* The block under the caret is marked on its start edge only while it is in use; nothing is framed permanently. */
+.doc-prose.ProseMirror-focused > .is-active {
+  box-shadow: inset 3px 0 0 var(--color-teal);
+  padding-inline-start: 10px;
+  margin-inline-start: -13px;
+}
+
+/* A key-value field stays a field: the key and the value are two texts side by side, in the flow of the document. */
+.doc-prose .doc-list-item {
+  padding-inline-start: 22px;
+}
+
+.doc-field {
+  display: grid;
+  grid-template-columns: minmax(80px, 32%) minmax(0, 1fr);
+  gap: 0 14px;
+  margin: 0 0 0.45em;
+}
+
+.doc-field__key {
+  color: var(--color-navy);
+  font-weight: 700;
+}
+
+.doc-field__key,
+.doc-field__value {
+  min-block-size: 1.95em;
+}
+
+.doc-field__key:has(> .ProseMirror-trailingBreak:only-child)::before {
+  content: var(--doc-placeholder-key, '');
+  color: var(--color-text-muted);
+  font-weight: 400;
+  pointer-events: none;
+}
+
+.doc-field__value:has(> .ProseMirror-trailingBreak:only-child)::before {
+  content: var(--doc-placeholder-value, '');
+  color: var(--color-text-muted);
+  pointer-events: none;
+}
+
+.doc-unclassified {
+  border-inline-start: 3px dotted var(--color-warning-200);
+  padding-inline-start: 8px;
+}
+
+.doc-unclassified[data-raw='true']::after {
+  content: var(--doc-raw-note, '');
+  display: block;
+  color: var(--color-text-muted);
+  font-size: 0.75rem;
+  line-height: 1.4;
+  pointer-events: none;
+  user-select: none;
+}
+
+/* Tables are part of the document: one grid with thin lines, the cells edited in place. */
+/* A table fits the page when it can (equal columns, filling the width). A table with many columns keeps every column readable (at least
+   --doc-cell-min) and scrolls sideways instead of squeezing its text: the table is the scroll box, the grid inside it grows to
+   columns x minimum width (the column count comes from data-cols, so no inline style is needed: the CSP stays strict). */
+.doc-table {
+  --doc-cell-min: 88px;
+  display: block;
+  inline-size: 100%;
+  max-inline-size: 100%;
+  margin: 0.5em 0 0.7em;
+  overflow-x: auto;
+}
+
+.doc-table > tbody {
+  display: table;
+  inline-size: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.doc-table[data-cols='1'] > tbody { min-inline-size: calc(1 * var(--doc-cell-min)); }
+.doc-table[data-cols='2'] > tbody { min-inline-size: calc(2 * var(--doc-cell-min)); }
+.doc-table[data-cols='3'] > tbody { min-inline-size: calc(3 * var(--doc-cell-min)); }
+.doc-table[data-cols='4'] > tbody { min-inline-size: calc(4 * var(--doc-cell-min)); }
+.doc-table[data-cols='5'] > tbody { min-inline-size: calc(5 * var(--doc-cell-min)); }
+.doc-table[data-cols='6'] > tbody { min-inline-size: calc(6 * var(--doc-cell-min)); }
+.doc-table[data-cols='7'] > tbody { min-inline-size: calc(7 * var(--doc-cell-min)); }
+.doc-table[data-cols='8'] > tbody { min-inline-size: calc(8 * var(--doc-cell-min)); }
+.doc-table[data-cols='9'] > tbody { min-inline-size: calc(9 * var(--doc-cell-min)); }
+.doc-table[data-cols='10'] > tbody { min-inline-size: calc(10 * var(--doc-cell-min)); }
+.doc-table[data-cols='11'] > tbody { min-inline-size: calc(11 * var(--doc-cell-min)); }
+.doc-table[data-cols='12'] > tbody { min-inline-size: calc(12 * var(--doc-cell-min)); }
+.doc-table[data-cols='13'] > tbody { min-inline-size: calc(13 * var(--doc-cell-min)); }
+.doc-table[data-cols='14'] > tbody { min-inline-size: calc(14 * var(--doc-cell-min)); }
+.doc-table[data-cols='15'] > tbody { min-inline-size: calc(15 * var(--doc-cell-min)); }
+.doc-table[data-cols='16'] > tbody { min-inline-size: calc(16 * var(--doc-cell-min)); }
+.doc-table[data-cols='17'] > tbody { min-inline-size: calc(17 * var(--doc-cell-min)); }
+.doc-table[data-cols='18'] > tbody { min-inline-size: calc(18 * var(--doc-cell-min)); }
+.doc-table[data-cols='19'] > tbody { min-inline-size: calc(19 * var(--doc-cell-min)); }
+.doc-table[data-cols='20'] > tbody { min-inline-size: calc(20 * var(--doc-cell-min)); }
+.doc-table[data-cols='21'] > tbody { min-inline-size: calc(21 * var(--doc-cell-min)); }
+.doc-table[data-cols='22'] > tbody { min-inline-size: calc(22 * var(--doc-cell-min)); }
+.doc-table[data-cols='23'] > tbody { min-inline-size: calc(23 * var(--doc-cell-min)); }
+.doc-table[data-cols='24'] > tbody { min-inline-size: calc(24 * var(--doc-cell-min)); }
+.doc-table[data-cols='25'] > tbody { min-inline-size: calc(25 * var(--doc-cell-min)); }
+.doc-table[data-cols='26'] > tbody { min-inline-size: calc(26 * var(--doc-cell-min)); }
+.doc-table[data-cols='27'] > tbody { min-inline-size: calc(27 * var(--doc-cell-min)); }
+.doc-table[data-cols='28'] > tbody { min-inline-size: calc(28 * var(--doc-cell-min)); }
+.doc-table[data-cols='29'] > tbody { min-inline-size: calc(29 * var(--doc-cell-min)); }
+.doc-table[data-cols='30'] > tbody { min-inline-size: calc(30 * var(--doc-cell-min)); }
+.doc-table[data-cols='31'] > tbody { min-inline-size: calc(31 * var(--doc-cell-min)); }
+.doc-table[data-cols='32'] > tbody { min-inline-size: calc(32 * var(--doc-cell-min)); }
+.doc-table[data-cols='33'] > tbody { min-inline-size: calc(33 * var(--doc-cell-min)); }
+.doc-table[data-cols='34'] > tbody { min-inline-size: calc(34 * var(--doc-cell-min)); }
+.doc-table[data-cols='35'] > tbody { min-inline-size: calc(35 * var(--doc-cell-min)); }
+.doc-table[data-cols='36'] > tbody { min-inline-size: calc(36 * var(--doc-cell-min)); }
+.doc-table[data-cols='37'] > tbody { min-inline-size: calc(37 * var(--doc-cell-min)); }
+.doc-table[data-cols='38'] > tbody { min-inline-size: calc(38 * var(--doc-cell-min)); }
+.doc-table[data-cols='39'] > tbody { min-inline-size: calc(39 * var(--doc-cell-min)); }
+.doc-table[data-cols='40'] > tbody { min-inline-size: calc(40 * var(--doc-cell-min)); }
+.doc-table[data-cols='41'] > tbody { min-inline-size: calc(41 * var(--doc-cell-min)); }
+.doc-table[data-cols='42'] > tbody { min-inline-size: calc(42 * var(--doc-cell-min)); }
+.doc-table[data-cols='43'] > tbody { min-inline-size: calc(43 * var(--doc-cell-min)); }
+.doc-table[data-cols='44'] > tbody { min-inline-size: calc(44 * var(--doc-cell-min)); }
+.doc-table[data-cols='45'] > tbody { min-inline-size: calc(45 * var(--doc-cell-min)); }
+.doc-table[data-cols='46'] > tbody { min-inline-size: calc(46 * var(--doc-cell-min)); }
+.doc-table[data-cols='47'] > tbody { min-inline-size: calc(47 * var(--doc-cell-min)); }
+.doc-table[data-cols='48'] > tbody { min-inline-size: calc(48 * var(--doc-cell-min)); }
+.doc-table[data-cols='49'] > tbody { min-inline-size: calc(49 * var(--doc-cell-min)); }
+.doc-table[data-cols='50'] > tbody { min-inline-size: calc(50 * var(--doc-cell-min)); }
+.doc-table[data-cols='51'] > tbody { min-inline-size: calc(51 * var(--doc-cell-min)); }
+.doc-table[data-cols='52'] > tbody { min-inline-size: calc(52 * var(--doc-cell-min)); }
+.doc-table[data-cols='53'] > tbody { min-inline-size: calc(53 * var(--doc-cell-min)); }
+.doc-table[data-cols='54'] > tbody { min-inline-size: calc(54 * var(--doc-cell-min)); }
+.doc-table[data-cols='55'] > tbody { min-inline-size: calc(55 * var(--doc-cell-min)); }
+.doc-table[data-cols='56'] > tbody { min-inline-size: calc(56 * var(--doc-cell-min)); }
+.doc-table[data-cols='57'] > tbody { min-inline-size: calc(57 * var(--doc-cell-min)); }
+.doc-table[data-cols='58'] > tbody { min-inline-size: calc(58 * var(--doc-cell-min)); }
+.doc-table[data-cols='59'] > tbody { min-inline-size: calc(59 * var(--doc-cell-min)); }
+.doc-table[data-cols='60'] > tbody { min-inline-size: calc(60 * var(--doc-cell-min)); }
+.doc-table[data-cols='61'] > tbody { min-inline-size: calc(61 * var(--doc-cell-min)); }
+.doc-table[data-cols='62'] > tbody { min-inline-size: calc(62 * var(--doc-cell-min)); }
+.doc-table[data-cols='63'] > tbody { min-inline-size: calc(63 * var(--doc-cell-min)); }
+.doc-table[data-cols='64'] > tbody { min-inline-size: calc(64 * var(--doc-cell-min)); }
+.doc-table[data-cols='65'] > tbody { min-inline-size: calc(65 * var(--doc-cell-min)); }
+.doc-table[data-cols='66'] > tbody { min-inline-size: calc(66 * var(--doc-cell-min)); }
+.doc-table[data-cols='67'] > tbody { min-inline-size: calc(67 * var(--doc-cell-min)); }
+.doc-table[data-cols='68'] > tbody { min-inline-size: calc(68 * var(--doc-cell-min)); }
+.doc-table[data-cols='69'] > tbody { min-inline-size: calc(69 * var(--doc-cell-min)); }
+.doc-table[data-cols='70'] > tbody { min-inline-size: calc(70 * var(--doc-cell-min)); }
+.doc-table[data-cols='71'] > tbody { min-inline-size: calc(71 * var(--doc-cell-min)); }
+.doc-table[data-cols='72'] > tbody { min-inline-size: calc(72 * var(--doc-cell-min)); }
+.doc-table[data-cols='73'] > tbody { min-inline-size: calc(73 * var(--doc-cell-min)); }
+.doc-table[data-cols='74'] > tbody { min-inline-size: calc(74 * var(--doc-cell-min)); }
+.doc-table[data-cols='75'] > tbody { min-inline-size: calc(75 * var(--doc-cell-min)); }
+.doc-table[data-cols='76'] > tbody { min-inline-size: calc(76 * var(--doc-cell-min)); }
+.doc-table[data-cols='77'] > tbody { min-inline-size: calc(77 * var(--doc-cell-min)); }
+.doc-table[data-cols='78'] > tbody { min-inline-size: calc(78 * var(--doc-cell-min)); }
+.doc-table[data-cols='79'] > tbody { min-inline-size: calc(79 * var(--doc-cell-min)); }
+.doc-table[data-cols='80'] > tbody { min-inline-size: calc(80 * var(--doc-cell-min)); }
+.doc-table[data-cols='81'] > tbody { min-inline-size: calc(81 * var(--doc-cell-min)); }
+.doc-table[data-cols='82'] > tbody { min-inline-size: calc(82 * var(--doc-cell-min)); }
+.doc-table[data-cols='83'] > tbody { min-inline-size: calc(83 * var(--doc-cell-min)); }
+.doc-table[data-cols='84'] > tbody { min-inline-size: calc(84 * var(--doc-cell-min)); }
+.doc-table[data-cols='85'] > tbody { min-inline-size: calc(85 * var(--doc-cell-min)); }
+.doc-table[data-cols='86'] > tbody { min-inline-size: calc(86 * var(--doc-cell-min)); }
+.doc-table[data-cols='87'] > tbody { min-inline-size: calc(87 * var(--doc-cell-min)); }
+.doc-table[data-cols='88'] > tbody { min-inline-size: calc(88 * var(--doc-cell-min)); }
+.doc-table[data-cols='89'] > tbody { min-inline-size: calc(89 * var(--doc-cell-min)); }
+.doc-table[data-cols='90'] > tbody { min-inline-size: calc(90 * var(--doc-cell-min)); }
+.doc-table[data-cols='91'] > tbody { min-inline-size: calc(91 * var(--doc-cell-min)); }
+.doc-table[data-cols='92'] > tbody { min-inline-size: calc(92 * var(--doc-cell-min)); }
+.doc-table[data-cols='93'] > tbody { min-inline-size: calc(93 * var(--doc-cell-min)); }
+.doc-table[data-cols='94'] > tbody { min-inline-size: calc(94 * var(--doc-cell-min)); }
+.doc-table[data-cols='95'] > tbody { min-inline-size: calc(95 * var(--doc-cell-min)); }
+.doc-table[data-cols='96'] > tbody { min-inline-size: calc(96 * var(--doc-cell-min)); }
+.doc-table[data-cols='97'] > tbody { min-inline-size: calc(97 * var(--doc-cell-min)); }
+.doc-table[data-cols='98'] > tbody { min-inline-size: calc(98 * var(--doc-cell-min)); }
+.doc-table[data-cols='99'] > tbody { min-inline-size: calc(99 * var(--doc-cell-min)); }
+.doc-table[data-cols='100'] > tbody { min-inline-size: calc(100 * var(--doc-cell-min)); }
+.doc-table[data-cols='101'] > tbody { min-inline-size: calc(101 * var(--doc-cell-min)); }
+.doc-table[data-cols='102'] > tbody { min-inline-size: calc(102 * var(--doc-cell-min)); }
+.doc-table[data-cols='103'] > tbody { min-inline-size: calc(103 * var(--doc-cell-min)); }
+.doc-table[data-cols='104'] > tbody { min-inline-size: calc(104 * var(--doc-cell-min)); }
+.doc-table[data-cols='105'] > tbody { min-inline-size: calc(105 * var(--doc-cell-min)); }
+.doc-table[data-cols='106'] > tbody { min-inline-size: calc(106 * var(--doc-cell-min)); }
+.doc-table[data-cols='107'] > tbody { min-inline-size: calc(107 * var(--doc-cell-min)); }
+.doc-table[data-cols='108'] > tbody { min-inline-size: calc(108 * var(--doc-cell-min)); }
+.doc-table[data-cols='109'] > tbody { min-inline-size: calc(109 * var(--doc-cell-min)); }
+.doc-table[data-cols='110'] > tbody { min-inline-size: calc(110 * var(--doc-cell-min)); }
+.doc-table[data-cols='111'] > tbody { min-inline-size: calc(111 * var(--doc-cell-min)); }
+.doc-table[data-cols='112'] > tbody { min-inline-size: calc(112 * var(--doc-cell-min)); }
+.doc-table[data-cols='113'] > tbody { min-inline-size: calc(113 * var(--doc-cell-min)); }
+.doc-table[data-cols='114'] > tbody { min-inline-size: calc(114 * var(--doc-cell-min)); }
+.doc-table[data-cols='115'] > tbody { min-inline-size: calc(115 * var(--doc-cell-min)); }
+.doc-table[data-cols='116'] > tbody { min-inline-size: calc(116 * var(--doc-cell-min)); }
+.doc-table[data-cols='117'] > tbody { min-inline-size: calc(117 * var(--doc-cell-min)); }
+.doc-table[data-cols='118'] > tbody { min-inline-size: calc(118 * var(--doc-cell-min)); }
+.doc-table[data-cols='119'] > tbody { min-inline-size: calc(119 * var(--doc-cell-min)); }
+.doc-table[data-cols='120'] > tbody { min-inline-size: calc(120 * var(--doc-cell-min)); }
+.doc-table[data-cols='121'] > tbody { min-inline-size: calc(121 * var(--doc-cell-min)); }
+.doc-table[data-cols='122'] > tbody { min-inline-size: calc(122 * var(--doc-cell-min)); }
+.doc-table[data-cols='123'] > tbody { min-inline-size: calc(123 * var(--doc-cell-min)); }
+.doc-table[data-cols='124'] > tbody { min-inline-size: calc(124 * var(--doc-cell-min)); }
+.doc-table[data-cols='125'] > tbody { min-inline-size: calc(125 * var(--doc-cell-min)); }
+.doc-table[data-cols='126'] > tbody { min-inline-size: calc(126 * var(--doc-cell-min)); }
+.doc-table[data-cols='127'] > tbody { min-inline-size: calc(127 * var(--doc-cell-min)); }
+.doc-table[data-cols='128'] > tbody { min-inline-size: calc(128 * var(--doc-cell-min)); }
+.doc-table[data-cols='129'] > tbody { min-inline-size: calc(129 * var(--doc-cell-min)); }
+.doc-table[data-cols='130'] > tbody { min-inline-size: calc(130 * var(--doc-cell-min)); }
+.doc-table[data-cols='131'] > tbody { min-inline-size: calc(131 * var(--doc-cell-min)); }
+.doc-table[data-cols='132'] > tbody { min-inline-size: calc(132 * var(--doc-cell-min)); }
+.doc-table[data-cols='133'] > tbody { min-inline-size: calc(133 * var(--doc-cell-min)); }
+.doc-table[data-cols='134'] > tbody { min-inline-size: calc(134 * var(--doc-cell-min)); }
+.doc-table[data-cols='135'] > tbody { min-inline-size: calc(135 * var(--doc-cell-min)); }
+.doc-table[data-cols='136'] > tbody { min-inline-size: calc(136 * var(--doc-cell-min)); }
+.doc-table[data-cols='137'] > tbody { min-inline-size: calc(137 * var(--doc-cell-min)); }
+.doc-table[data-cols='138'] > tbody { min-inline-size: calc(138 * var(--doc-cell-min)); }
+.doc-table[data-cols='139'] > tbody { min-inline-size: calc(139 * var(--doc-cell-min)); }
+.doc-table[data-cols='140'] > tbody { min-inline-size: calc(140 * var(--doc-cell-min)); }
+.doc-table[data-cols='141'] > tbody { min-inline-size: calc(141 * var(--doc-cell-min)); }
+.doc-table[data-cols='142'] > tbody { min-inline-size: calc(142 * var(--doc-cell-min)); }
+.doc-table[data-cols='143'] > tbody { min-inline-size: calc(143 * var(--doc-cell-min)); }
+.doc-table[data-cols='144'] > tbody { min-inline-size: calc(144 * var(--doc-cell-min)); }
+.doc-table[data-cols='145'] > tbody { min-inline-size: calc(145 * var(--doc-cell-min)); }
+.doc-table[data-cols='146'] > tbody { min-inline-size: calc(146 * var(--doc-cell-min)); }
+.doc-table[data-cols='147'] > tbody { min-inline-size: calc(147 * var(--doc-cell-min)); }
+.doc-table[data-cols='148'] > tbody { min-inline-size: calc(148 * var(--doc-cell-min)); }
+.doc-table[data-cols='149'] > tbody { min-inline-size: calc(149 * var(--doc-cell-min)); }
+.doc-table[data-cols='150'] > tbody { min-inline-size: calc(150 * var(--doc-cell-min)); }
+.doc-table[data-cols='151'] > tbody { min-inline-size: calc(151 * var(--doc-cell-min)); }
+.doc-table[data-cols='152'] > tbody { min-inline-size: calc(152 * var(--doc-cell-min)); }
+.doc-table[data-cols='153'] > tbody { min-inline-size: calc(153 * var(--doc-cell-min)); }
+.doc-table[data-cols='154'] > tbody { min-inline-size: calc(154 * var(--doc-cell-min)); }
+.doc-table[data-cols='155'] > tbody { min-inline-size: calc(155 * var(--doc-cell-min)); }
+.doc-table[data-cols='156'] > tbody { min-inline-size: calc(156 * var(--doc-cell-min)); }
+.doc-table[data-cols='157'] > tbody { min-inline-size: calc(157 * var(--doc-cell-min)); }
+.doc-table[data-cols='158'] > tbody { min-inline-size: calc(158 * var(--doc-cell-min)); }
+.doc-table[data-cols='159'] > tbody { min-inline-size: calc(159 * var(--doc-cell-min)); }
+.doc-table[data-cols='160'] > tbody { min-inline-size: calc(160 * var(--doc-cell-min)); }
+.doc-table[data-cols='161'] > tbody { min-inline-size: calc(161 * var(--doc-cell-min)); }
+.doc-table[data-cols='162'] > tbody { min-inline-size: calc(162 * var(--doc-cell-min)); }
+.doc-table[data-cols='163'] > tbody { min-inline-size: calc(163 * var(--doc-cell-min)); }
+.doc-table[data-cols='164'] > tbody { min-inline-size: calc(164 * var(--doc-cell-min)); }
+.doc-table[data-cols='165'] > tbody { min-inline-size: calc(165 * var(--doc-cell-min)); }
+.doc-table[data-cols='166'] > tbody { min-inline-size: calc(166 * var(--doc-cell-min)); }
+.doc-table[data-cols='167'] > tbody { min-inline-size: calc(167 * var(--doc-cell-min)); }
+.doc-table[data-cols='168'] > tbody { min-inline-size: calc(168 * var(--doc-cell-min)); }
+.doc-table[data-cols='169'] > tbody { min-inline-size: calc(169 * var(--doc-cell-min)); }
+.doc-table[data-cols='170'] > tbody { min-inline-size: calc(170 * var(--doc-cell-min)); }
+.doc-table[data-cols='171'] > tbody { min-inline-size: calc(171 * var(--doc-cell-min)); }
+.doc-table[data-cols='172'] > tbody { min-inline-size: calc(172 * var(--doc-cell-min)); }
+.doc-table[data-cols='173'] > tbody { min-inline-size: calc(173 * var(--doc-cell-min)); }
+.doc-table[data-cols='174'] > tbody { min-inline-size: calc(174 * var(--doc-cell-min)); }
+.doc-table[data-cols='175'] > tbody { min-inline-size: calc(175 * var(--doc-cell-min)); }
+.doc-table[data-cols='176'] > tbody { min-inline-size: calc(176 * var(--doc-cell-min)); }
+.doc-table[data-cols='177'] > tbody { min-inline-size: calc(177 * var(--doc-cell-min)); }
+.doc-table[data-cols='178'] > tbody { min-inline-size: calc(178 * var(--doc-cell-min)); }
+.doc-table[data-cols='179'] > tbody { min-inline-size: calc(179 * var(--doc-cell-min)); }
+.doc-table[data-cols='180'] > tbody { min-inline-size: calc(180 * var(--doc-cell-min)); }
+.doc-table[data-cols='181'] > tbody { min-inline-size: calc(181 * var(--doc-cell-min)); }
+.doc-table[data-cols='182'] > tbody { min-inline-size: calc(182 * var(--doc-cell-min)); }
+.doc-table[data-cols='183'] > tbody { min-inline-size: calc(183 * var(--doc-cell-min)); }
+.doc-table[data-cols='184'] > tbody { min-inline-size: calc(184 * var(--doc-cell-min)); }
+.doc-table[data-cols='185'] > tbody { min-inline-size: calc(185 * var(--doc-cell-min)); }
+.doc-table[data-cols='186'] > tbody { min-inline-size: calc(186 * var(--doc-cell-min)); }
+.doc-table[data-cols='187'] > tbody { min-inline-size: calc(187 * var(--doc-cell-min)); }
+.doc-table[data-cols='188'] > tbody { min-inline-size: calc(188 * var(--doc-cell-min)); }
+.doc-table[data-cols='189'] > tbody { min-inline-size: calc(189 * var(--doc-cell-min)); }
+.doc-table[data-cols='190'] > tbody { min-inline-size: calc(190 * var(--doc-cell-min)); }
+.doc-table[data-cols='191'] > tbody { min-inline-size: calc(191 * var(--doc-cell-min)); }
+.doc-table[data-cols='192'] > tbody { min-inline-size: calc(192 * var(--doc-cell-min)); }
+.doc-table[data-cols='193'] > tbody { min-inline-size: calc(193 * var(--doc-cell-min)); }
+.doc-table[data-cols='194'] > tbody { min-inline-size: calc(194 * var(--doc-cell-min)); }
+.doc-table[data-cols='195'] > tbody { min-inline-size: calc(195 * var(--doc-cell-min)); }
+.doc-table[data-cols='196'] > tbody { min-inline-size: calc(196 * var(--doc-cell-min)); }
+.doc-table[data-cols='197'] > tbody { min-inline-size: calc(197 * var(--doc-cell-min)); }
+.doc-table[data-cols='198'] > tbody { min-inline-size: calc(198 * var(--doc-cell-min)); }
+.doc-table[data-cols='199'] > tbody { min-inline-size: calc(199 * var(--doc-cell-min)); }
+.doc-table[data-cols='200'] > tbody { min-inline-size: calc(200 * var(--doc-cell-min)); }
+
+.doc-table td {
+  padding: 4px 10px;
+  border: 1px solid #aeb8c6;
+  vertical-align: top;
+  line-height: 1.7;
+}
+
+.doc-prose .selectedCell::after {
+  background: rgb(21 157 154 / 18%);
+}
+
+.doc-match {
+  border-radius: 2px;
+  background: #fde68a;
+}
+
+/* ---- Alignment (logical: "start" is the right edge in a right-to-left document) and size ------------------------------------ */
+.doc-prose [data-align='center'] { text-align: center; }
+.doc-prose [data-align='end'] { text-align: end; }
+.doc-prose [data-align='justify'] { text-align: justify; }
+.doc-prose .doc-field[data-align='center'] .doc-field__key,
+.doc-prose .doc-field[data-align='center'] .doc-field__value { text-align: center; }
+.doc-prose .doc-field[data-align='end'] .doc-field__key,
+.doc-prose .doc-field[data-align='end'] .doc-field__value { text-align: end; }
+.doc-prose .doc-field[data-align='justify'] .doc-field__value { text-align: justify; }
+
+.doc-prose .ProseMirror-gapcursor::after {
+  border-top-color: var(--color-teal-700);
+}
+
+@media (max-width: 640px) {
+  .doc-field {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .doc-toolbar__group {
+    padding-inline-end: 4px;
+  }
+}
+
+/* Font sizes in points, 6..96 (the contract's range). */
+.doc-prose [data-size="6"] {
+  font-size: 6pt;
+}
+.doc-prose [data-size="7"] {
+  font-size: 7pt;
+}
+.doc-prose [data-size="8"] {
+  font-size: 8pt;
+}
+.doc-prose [data-size="9"] {
+  font-size: 9pt;
+}
+.doc-prose [data-size="10"] {
+  font-size: 10pt;
+}
+.doc-prose [data-size="11"] {
+  font-size: 11pt;
+}
+.doc-prose [data-size="12"] {
+  font-size: 12pt;
+}
+.doc-prose [data-size="13"] {
+  font-size: 13pt;
+}
+.doc-prose [data-size="14"] {
+  font-size: 14pt;
+}
+.doc-prose [data-size="15"] {
+  font-size: 15pt;
+}
+.doc-prose [data-size="16"] {
+  font-size: 16pt;
+}
+.doc-prose [data-size="17"] {
+  font-size: 17pt;
+}
+.doc-prose [data-size="18"] {
+  font-size: 18pt;
+}
+.doc-prose [data-size="19"] {
+  font-size: 19pt;
+}
+.doc-prose [data-size="20"] {
+  font-size: 20pt;
+}
+.doc-prose [data-size="21"] {
+  font-size: 21pt;
+}
+.doc-prose [data-size="22"] {
+  font-size: 22pt;
+}
+.doc-prose [data-size="23"] {
+  font-size: 23pt;
+}
+.doc-prose [data-size="24"] {
+  font-size: 24pt;
+}
+.doc-prose [data-size="25"] {
+  font-size: 25pt;
+}
+.doc-prose [data-size="26"] {
+  font-size: 26pt;
+}
+.doc-prose [data-size="27"] {
+  font-size: 27pt;
+}
+.doc-prose [data-size="28"] {
+  font-size: 28pt;
+}
+.doc-prose [data-size="29"] {
+  font-size: 29pt;
+}
+.doc-prose [data-size="30"] {
+  font-size: 30pt;
+}
+.doc-prose [data-size="31"] {
+  font-size: 31pt;
+}
+.doc-prose [data-size="32"] {
+  font-size: 32pt;
+}
+.doc-prose [data-size="33"] {
+  font-size: 33pt;
+}
+.doc-prose [data-size="34"] {
+  font-size: 34pt;
+}
+.doc-prose [data-size="35"] {
+  font-size: 35pt;
+}
+.doc-prose [data-size="36"] {
+  font-size: 36pt;
+}
+.doc-prose [data-size="37"] {
+  font-size: 37pt;
+}
+.doc-prose [data-size="38"] {
+  font-size: 38pt;
+}
+.doc-prose [data-size="39"] {
+  font-size: 39pt;
+}
+.doc-prose [data-size="40"] {
+  font-size: 40pt;
+}
+.doc-prose [data-size="41"] {
+  font-size: 41pt;
+}
+.doc-prose [data-size="42"] {
+  font-size: 42pt;
+}
+.doc-prose [data-size="43"] {
+  font-size: 43pt;
+}
+.doc-prose [data-size="44"] {
+  font-size: 44pt;
+}
+.doc-prose [data-size="45"] {
+  font-size: 45pt;
+}
+.doc-prose [data-size="46"] {
+  font-size: 46pt;
+}
+.doc-prose [data-size="47"] {
+  font-size: 47pt;
+}
+.doc-prose [data-size="48"] {
+  font-size: 48pt;
+}
+.doc-prose [data-size="49"] {
+  font-size: 49pt;
+}
+.doc-prose [data-size="50"] {
+  font-size: 50pt;
+}
+.doc-prose [data-size="51"] {
+  font-size: 51pt;
+}
+.doc-prose [data-size="52"] {
+  font-size: 52pt;
+}
+.doc-prose [data-size="53"] {
+  font-size: 53pt;
+}
+.doc-prose [data-size="54"] {
+  font-size: 54pt;
+}
+.doc-prose [data-size="55"] {
+  font-size: 55pt;
+}
+.doc-prose [data-size="56"] {
+  font-size: 56pt;
+}
+.doc-prose [data-size="57"] {
+  font-size: 57pt;
+}
+.doc-prose [data-size="58"] {
+  font-size: 58pt;
+}
+.doc-prose [data-size="59"] {
+  font-size: 59pt;
+}
+.doc-prose [data-size="60"] {
+  font-size: 60pt;
+}
+.doc-prose [data-size="61"] {
+  font-size: 61pt;
+}
+.doc-prose [data-size="62"] {
+  font-size: 62pt;
+}
+.doc-prose [data-size="63"] {
+  font-size: 63pt;
+}
+.doc-prose [data-size="64"] {
+  font-size: 64pt;
+}
+.doc-prose [data-size="65"] {
+  font-size: 65pt;
+}
+.doc-prose [data-size="66"] {
+  font-size: 66pt;
+}
+.doc-prose [data-size="67"] {
+  font-size: 67pt;
+}
+.doc-prose [data-size="68"] {
+  font-size: 68pt;
+}
+.doc-prose [data-size="69"] {
+  font-size: 69pt;
+}
+.doc-prose [data-size="70"] {
+  font-size: 70pt;
+}
+.doc-prose [data-size="71"] {
+  font-size: 71pt;
+}
+.doc-prose [data-size="72"] {
+  font-size: 72pt;
+}
+.doc-prose [data-size="73"] {
+  font-size: 73pt;
+}
+.doc-prose [data-size="74"] {
+  font-size: 74pt;
+}
+.doc-prose [data-size="75"] {
+  font-size: 75pt;
+}
+.doc-prose [data-size="76"] {
+  font-size: 76pt;
+}
+.doc-prose [data-size="77"] {
+  font-size: 77pt;
+}
+.doc-prose [data-size="78"] {
+  font-size: 78pt;
+}
+.doc-prose [data-size="79"] {
+  font-size: 79pt;
+}
+.doc-prose [data-size="80"] {
+  font-size: 80pt;
+}
+.doc-prose [data-size="81"] {
+  font-size: 81pt;
+}
+.doc-prose [data-size="82"] {
+  font-size: 82pt;
+}
+.doc-prose [data-size="83"] {
+  font-size: 83pt;
+}
+.doc-prose [data-size="84"] {
+  font-size: 84pt;
+}
+.doc-prose [data-size="85"] {
+  font-size: 85pt;
+}
+.doc-prose [data-size="86"] {
+  font-size: 86pt;
+}
+.doc-prose [data-size="87"] {
+  font-size: 87pt;
+}
+.doc-prose [data-size="88"] {
+  font-size: 88pt;
+}
+.doc-prose [data-size="89"] {
+  font-size: 89pt;
+}
+.doc-prose [data-size="90"] {
+  font-size: 90pt;
+}
+.doc-prose [data-size="91"] {
+  font-size: 91pt;
+}
+.doc-prose [data-size="92"] {
+  font-size: 92pt;
+}
+.doc-prose [data-size="93"] {
+  font-size: 93pt;
+}
+.doc-prose [data-size="94"] {
+  font-size: 94pt;
+}
+.doc-prose [data-size="95"] {
+  font-size: 95pt;
+}
+.doc-prose [data-size="96"] {
+  font-size: 96pt;
+}

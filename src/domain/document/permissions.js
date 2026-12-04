@@ -5,7 +5,7 @@
 // permissions"); the development mocks play that part in src/dev/.
 //
 //   view / open / view the original   an employee: own documents; the Admin: all (15)
-//   approve                           an employee: own documents; the Admin: all (39); no separate reviewer role
+//   approve                           an employee: own documents; the Admin: all (39); a guest: their own demonstration documents; no separate reviewer role
 //   edit                              never an approved document (14); otherwise own (employee) / all (Admin)
 //   create a new version              the Admin only, only from an approved document (14)
 //   delete (move to the recycle bin)  the Admin only (42); an employee never, even for own documents
@@ -24,7 +24,7 @@ export function canView(actor, document) {
 }
 
 export function canApprove(actor, document) {
-  return canView(actor, document) && (isAdmin(actor.role) || actor.role === USER_ROLES.employee)
+  return canView(actor, document) && (isAdmin(actor.role) || actor.role === USER_ROLES.employee || actor.role === USER_ROLES.guest)
 }
 
 export function canEditContent(actor, document) {

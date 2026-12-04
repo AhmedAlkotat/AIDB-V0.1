@@ -113,6 +113,7 @@ const CONTENT_ACTIONS = new Set([
   ACTION.tableRowRemoved,
   ACTION.tableColumnAdded,
   ACTION.tableColumnRemoved,
+  ACTION.pageContentEdited, // M1: the document editor's whole-page edit (documentReducer.js replacePageContent)
 ])
 const HISTORY_ACTIONS = new Set([ACTION.undone, ACTION.redone])
 // Actions the UI may dispatch. Processing actions go through the session's own
@@ -317,14 +318,41 @@ export function createReviewSession({
   const accessIsOk = () => view.access.status === ACCESS_STATUS.ok
   const canEditNow = () => lockStatus() === 'held' && accessIsOk()
 
+  // M2: may THIS user edit this document at all? (View permission and "not approved"; the server decides again on every call.) Sessions of older
+  // callers that know neither role nor user keep the old behaviour (always eligible).
+  const mayEdit = () => userId === undefined || role === undefined || canViewDocument({ role, userId, ownerId: record.ownerId })
+
+  let leaseTimer = null
+  const stopLeaseTimer = () => {
+    clearTimeout(leaseTimer)
+    leaseTimer = null
+  }
+
   function setLock(patch) {
-    if (lockService) setView({ lock: { ...view.lock, ...patch } })
+    if (!lockService) return
+    setView({ lock: { ...view.lock, ...patch } })
+    if (patch.status && patch.status !== 'held') stopLeaseTimer()
   }
 
   // The service said this user no longer holds the lock: editing stops, what was saved stays.
   function applyLockLoss(error) {
     const heldByOther = error?.code === WORKFLOW_ERROR.lockHeld
     setLock({ status: heldByOther ? 'readOnly' : 'lost', expiresAt: null })
+  }
+
+  // M2: the lease ends at `expiresAt` and the editor must stop THEN, not at the next poll of the server: when the time comes without a renewal
+  // the lock counts as lost (the service has already ended it) and editing stops at once. Typing renews it before that (renewLockIfNeeded).
+  function armLeaseTimer() {
+    stopLeaseTimer()
+    if (!lockService || closed || lockStatus() !== 'held' || !view.lock.expiresAt) return
+    const wait = new Date(view.lock.expiresAt).getTime() - now().getTime()
+    leaseTimer = setTimeout(() => {
+      leaseTimer = null
+      if (closed || lockStatus() !== 'held') return
+      if (new Date(view.lock.expiresAt).getTime() > now().getTime()) armLeaseTimer() // renewed meanwhile
+      else applyLockLoss({ code: WORKFLOW_ERROR.lockLost })
+    }, Math.max(0, wait) + 5)
+    leaseTimer.unref?.() // a pending lease never keeps a process (a test run) alive
   }
 
   async function assertLock() {
@@ -337,26 +365,48 @@ export function createReviewSession({
     }
   }
 
-  async function acquireLock() {
-    if (!lockService || isApproved()) return { ok: true }
-    try {
-      const outcome = await lockService.acquire(record.id)
-      if (closed) {
-        if (outcome.granted) lockService.release(record.id).catch(() => {})
-        return { ok: false }
-      }
-      if (outcome.granted) {
-        leaseMs = Math.max(1, new Date(outcome.lock.expiresAt).getTime() - now().getTime())
-        setLock({ status: 'held', holderName: outcome.lock.holderName, expiresAt: outcome.lock.expiresAt })
-        return { ok: true }
-      }
-      setLock({ status: 'readOnly', holderName: outcome.lock.holderName, expiresAt: outcome.lock.expiresAt })
-      return { ok: false, code: SESSION_ERROR.lockNotHeld }
-    } catch (error) {
-      // The lock service could not be reached: nothing may be edited without it.
-      setLock({ status: 'lost', holderName: null, expiresAt: null })
-      return { ok: false, code: SESSION_ERROR.lockNotHeld, error }
+  // Takes the document's lock (M2: this is what opening the review does by itself, and what "Start editing" / the retry button repeat).
+  //   - ONE request at a time: asking again while one is on its way returns that same request (React may mount a screen twice, a user may
+  //     click twice) — no duplicate calls, no two answers racing each other;
+  //   - an answer that arrives after the session was closed, or after the document was approved, is never applied: a lock it granted is
+  //     given back (only a lock THIS user was granted: the service never lets anyone release another user's lock);
+  //   - granted: editing is enabled (and the lease timer armed); somebody else holds it: read-only with their name ("readOnly");
+  //     the service could not be reached or failed: read-only with an explicit retry ("error", never presented as "your lock ended");
+  //   - not allowed to edit at all ("unauthorized"), and an approved document, never ask for a lock.
+  let acquiring = null
+  function acquireLock() {
+    if (!lockService || isApproved()) return Promise.resolve({ ok: true })
+    if (!mayEdit()) {
+      setLock({ status: 'unauthorized', holderName: null, expiresAt: null })
+      return Promise.resolve({ ok: false, code: SESSION_ERROR.noPermission })
     }
+    if (acquiring) return acquiring
+    const attempt = async () => {
+      try {
+        const outcome = await lockService.acquire(record.id)
+        if (closed || isApproved()) {
+          if (outcome.granted) lockService.release(record.id).catch(() => {})
+          return { ok: false, stale: true }
+        }
+        if (outcome.granted) {
+          leaseMs = Math.max(1, new Date(outcome.lock.expiresAt).getTime() - now().getTime())
+          setLock({ status: 'held', holderName: outcome.lock.holderName, expiresAt: outcome.lock.expiresAt })
+          armLeaseTimer()
+          return { ok: true }
+        }
+        setLock({ status: 'readOnly', holderName: outcome.lock.holderName, expiresAt: outcome.lock.expiresAt })
+        return { ok: false, code: SESSION_ERROR.lockNotHeld }
+      } catch (error) {
+        if (closed) return { ok: false, stale: true }
+        // The lock service could not be reached (or failed): nothing may be edited without the lock, and the user can try again.
+        setLock({ status: 'error', holderName: null, expiresAt: null })
+        return { ok: false, code: SESSION_ERROR.lockNotHeld, error }
+      }
+    }
+    acquiring = attempt().finally(() => {
+      acquiring = null
+    })
+    return acquiring
   }
 
   // Edits keep the lock alive; it is renewed when half of the lease is gone (the lease itself is the service's).
@@ -368,12 +418,17 @@ export function createReviewSession({
     try {
       const { lock } = await lockService.renew(record.id)
       setLock({ expiresAt: lock.expiresAt })
+      armLeaseTimer()
     } catch (error) {
       applyLockLoss(error)
     } finally {
       renewing = false
     }
   }
+
+  // The least time between two automatic re-acquisitions after a lost lock (a fault such as a clock far off can never make a request loop).
+  const AUTO_REACQUIRE_MIN_GAP_MS = 3000
+  let lastAutoAcquireAt = -Infinity
 
   let unsubscribeLock = null
   function watchLock() {
@@ -878,10 +933,32 @@ export function createReviewSession({
       return { ok: true }
     },
 
+    // Manual-UAT fix (M2): the user is PRESENT in the review (pointer, keyboard, scroll, the tab coming back to the front). While the lock is
+    // held that keeps the lease alive: reading the original or looking around is "working on the document", not idleness, so the lease no longer
+    // ends under a user who has only been reading for a while (the server still ends it for a truly idle user). When the lease HAS ended (idle, or
+    // the other editor left) the lock is taken again by itself, throttled and single-flight, so the user is not left with a «Start editing» button
+    // to find. Somebody else's lock, an error (explicit retry) and an unauthorized user are never retried here; nothing is typed before the grant.
+    noteActivity() {
+      if (closed || !lockService || isApproved() || !accessIsOk()) return
+      const status = lockStatus()
+      if (status === 'held') {
+        renewLockIfNeeded()
+        return
+      }
+      if (status !== 'lost' && status !== 'available') return
+      const at = now().getTime()
+      if (at - lastAutoAcquireAt < AUTO_REACQUIRE_MIN_GAP_MS) return
+      lastAutoAcquireAt = at
+      session.requestEditLock()
+    },
+
     // "Start editing" after another editor left or this user's lock ended: takes the lock again and
     // retries a save that was refused because of it. Saved work is untouched.
     async requestEditLock() {
       if (!accessIsOk()) return { ok: false, code: SESSION_ERROR.accessSuspended }
+      if (canEditNow()) return { ok: true }
+      // Show that it is being taken (the document stays read-only until the answer is in).
+      if (lockService && lockStatus() !== 'checking' && !isApproved() && mayEdit()) setLock({ status: 'checking' })
       const outcome = await acquireLock()
       if (outcome.ok) autosave.retry()
       return outcome
@@ -1041,6 +1118,7 @@ export function createReviewSession({
       // release the lock only if it was NOT reopened meanwhile: the new run then owns it.
       unsubscribeLock?.()
       unsubscribeLock = null
+      stopLeaseTimer()
       await autosave.flush()
       if (closed && lockService && lockStatus() === 'held') await lockService.release(record.id).catch(() => {})
     },

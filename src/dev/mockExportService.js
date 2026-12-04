@@ -2,11 +2,12 @@
 // It plays the SERVER's part (decisions 8, 15, 46): who may export, only approved results, only the selected
 // and approved pages in the original order with their source page numbers.
 //
-// HONEST SIMULATION: JSON is built for real from the approved data (it needs no library). Word, Excel and PDF
+// HONEST SIMULATION: JSON and SQL are built for real from the approved data (they need no library; the SQL file is only built and
+// downloaded, never executed against any database). Word, Excel and PDF
 // need the server; this mock does NOT create files with those extensions, it only reports what the file would
 // contain (`simulated: true`, no `blob`) so the interface can say so plainly.
 
-import { buildExportDataset, buildExportFileName, buildJsonExport, EXPORT_FORMAT, EXPORT_FORMAT_INFO, EXPORT_FORMAT_LIST } from '../domain/document/exportScope.js'
+import { buildExportDataset, buildExportFileName, buildJsonExport, buildSqlExport, EXPORT_FORMAT, EXPORT_FORMAT_INFO, EXPORT_FORMAT_LIST } from '../domain/document/exportScope.js'
 import { canExport, canView } from '../domain/document/permissions.js'
 import { latestVersion } from '../domain/document/versions.js'
 import { SYSTEM_ERROR, SystemError } from '../services/systemErrors.js'
@@ -40,6 +41,9 @@ export function createMockExportService({ context = getMockContext(), store = co
         const result = { format, fileName: buildExportFileName(item.name, format), pageCount: dataset.pageCount, sourcePages: dataset.selectedPages, simulated: true, version: version.number }
         if (format === EXPORT_FORMAT.json) {
           result.blob = new Blob([buildJsonExport(dataset, { version: version.number })], { type: EXPORT_FORMAT_INFO.json.mimeType })
+        }
+        if (format === EXPORT_FORMAT.sql) {
+          result.blob = new Blob([buildSqlExport(dataset, { version: version.number })], { type: EXPORT_FORMAT_INFO.sql.mimeType })
         }
         return result
       }),

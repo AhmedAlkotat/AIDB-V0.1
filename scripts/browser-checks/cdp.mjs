@@ -9,7 +9,7 @@
 //   await page.eval('document.title')
 //   await browser.close()
 
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -26,6 +26,20 @@ const CANDIDATES = [
 ].filter(Boolean)
 
 export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+// Stops a process AND everything it started. `child.kill()` on Windows ends only that one process: a browser's helper processes (GPU, renderers) and
+// a script's own browser can be left behind, which keeps files and pipes open and made a long run hang once (final remediation batch).
+export function killProcessTree(pid) {
+  if (!pid) return
+  if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true })
+  else {
+    try {
+      process.kill(pid, 'SIGKILL')
+    } catch {
+      // already gone
+    }
+  }
+}
 
 // `args`: extra Chrome command-line switches (e.g. `--host-resolver-rules=...` to make every host except this machine unresolvable).
 export async function launchBrowser({ headless = true, args: extraArgs = [] } = {}) {
@@ -45,6 +59,11 @@ export async function launchBrowser({ headless = true, args: extraArgs = [] } = 
     'about:blank',
   ]
   const child = spawn(executable, args, { stdio: ['ignore', 'ignore', 'pipe'] })
+  const exited = new Promise((resolve) => child.once('exit', resolve))
+  const sockets = new Set() // every DevTools connection of this browser: all are closed with it
+  // A script that crashes or is stopped still takes its browser with it.
+  const killOnExit = () => killProcessTree(child.pid)
+  process.once('exit', killOnExit)
 
   const endpoint = await new Promise((resolve, reject) => {
     let log = ''
@@ -63,11 +82,40 @@ export async function launchBrowser({ headless = true, args: extraArgs = [] } = 
   const port = new URL(endpoint).port
   const connect = async (url) => {
     const socket = new WebSocket(url)
+    sockets.add(socket)
     await new Promise((resolve, reject) => {
       socket.addEventListener('open', resolve, { once: true })
       socket.addEventListener('error', reject, { once: true })
     })
     return socket
+  }
+
+  // The browser-level DevTools connection (no page session): the only place the browser's own commands such as Browser.setPermission work.
+  let browserLink = null
+  async function browserSend(method, params = {}) {
+    if (!browserLink) {
+      const socket = await connect(endpoint)
+      const link = { socket, nextId: 1, pending: new Map() }
+      socket.addEventListener('message', (event) => {
+        const message = JSON.parse(event.data)
+        const waiting = message.id ? link.pending.get(message.id) : null
+        if (!waiting) return
+        link.pending.delete(message.id)
+        if (message.error) waiting.reject(new Error(message.error.message))
+        else waiting.resolve(message.result)
+      })
+      browserLink = link
+    }
+    const link = browserLink
+    return new Promise((resolve, reject) => {
+      const id = link.nextId++
+      const timer = setTimeout(() => {
+        link.pending.delete(id)
+        reject(new Error(`CDP call timed out: ${method}`))
+      }, 20000)
+      link.pending.set(id, { resolve: (value) => (clearTimeout(timer), resolve(value)), reject: (error) => (clearTimeout(timer), reject(error)) })
+      link.socket.send(JSON.stringify({ id, method, params }))
+    })
   }
 
   // `session` pre-signs-in a development mock account before the app starts (the mock keeps
@@ -210,13 +258,24 @@ export async function launchBrowser({ headless = true, args: extraArgs = [] } = 
 
   return {
     newPage,
+    // Browser-level DevTools command, e.g. `browser.send('Browser.setPermission', { permission: { name: 'videoCapture' }, setting: 'denied', origin })`.
+    send: browserSend,
     async close() {
-      child.kill()
-      await sleep(300)
+      for (const socket of sockets) {
+        try {
+          socket.close()
+        } catch {
+          // already closed
+        }
+      }
+      killProcessTree(child.pid)
+      await Promise.race([exited, sleep(5000)])
+      process.removeListener('exit', killOnExit)
       try {
-        rmSync(profile, { recursive: true, force: true })
+        // The browser may still hold files for a moment after it exited: retry before giving up (a leftover temp folder is harmless).
+        rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 })
       } catch {
-        // The profile folder is in the temp directory; a leftover is harmless.
+        // see above
       }
     },
   }

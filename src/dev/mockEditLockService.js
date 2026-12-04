@@ -10,6 +10,9 @@
 // the current lock expired.
 
 import { assertHolds, isLockActive, releaseLock, renewLock, requestLock, LOCK_ERROR } from '../domain/document/lock.js'
+import { USER_ROLES } from '../constants/roles.js'
+import { canView } from '../domain/document/permissions.js'
+import { SYSTEM_ERROR } from '../services/systemErrors.js'
 import { WORKFLOW_ERROR, workflowError } from '../services/workflowErrors.js'
 import { getMockContext } from './mockContext.js'
 
@@ -21,6 +24,12 @@ const toError = (code) => workflowError(code === LOCK_ERROR.held ? WORKFLOW_ERRO
 
 export function createMockEditLockService({ context = getMockContext(), leaseMs = DEV_LEASE_MS } = {}) {
   const ctx = context
+  // Batch 2: a guest may touch the lock of THEIR OWN documents only (another document reads as 'not found'). The real Backend checks the
+  // view permission of every role before any lock operation.
+  const checked = (actor, documentId) => {
+    if (actor.role === USER_ROLES.guest && !ctx.documents.list().some((item) => item.id === documentId && canView(actor, item))) throw workflowError(SYSTEM_ERROR.notFound)
+    return actor
+  }
   const locks = new Map() // documentId -> lock
   const listeners = new Map() // documentId -> Set<listener>
   const timers = new Map()
@@ -73,14 +82,16 @@ export function createMockEditLockService({ context = getMockContext(), leaseMs 
     },
 
     acquire: (documentId) =>
-      ctx.run(ctx.requireUser, (actor) => {
+      ctx.run(ctx.requireUser, (user) => {
+        const actor = checked(user, documentId)
         const outcome = requestLock(locks.get(documentId), { userId: actor.id, userName: actor.displayName, now: ctx.now(), leaseMs })
         if (outcome.granted) set(documentId, outcome.lock)
         return { granted: outcome.granted, lock: outcome.lock }
       }),
 
     renew: (documentId) =>
-      ctx.run(ctx.requireUser, (actor) => {
+      ctx.run(ctx.requireUser, (user) => {
+        const actor = checked(user, documentId)
         const outcome = renewLock(locks.get(documentId), { userId: actor.id, now: ctx.now(), leaseMs })
         if (!outcome.ok) throw toError(outcome.code)
         set(documentId, outcome.lock)
@@ -88,14 +99,16 @@ export function createMockEditLockService({ context = getMockContext(), leaseMs 
       }),
 
     release: (documentId) =>
-      ctx.run(ctx.requireUser, (actor) => {
+      ctx.run(ctx.requireUser, (user) => {
+        const actor = checked(user, documentId)
         const outcome = releaseLock(locks.get(documentId), { userId: actor.id, now: ctx.now() })
         if (outcome.ok && locks.has(documentId)) set(documentId, null)
       }),
 
     // The server's check before a save, a re-processing and an approval (decision 47).
     assertHeld: (documentId) =>
-      ctx.run(ctx.requireUser, (actor) => {
+      ctx.run(ctx.requireUser, (user) => {
+        const actor = checked(user, documentId)
         const outcome = assertHolds(locks.get(documentId), { userId: actor.id, now: ctx.now() })
         if (!outcome.ok) throw toError(outcome.code)
       }),

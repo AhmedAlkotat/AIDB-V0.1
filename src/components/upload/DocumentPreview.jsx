@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from '../../hooks/useTranslation.js'
-import { getPdfViewerUrl } from '../../utils/documentFile.js'
 import { Icon } from '../common/Icon.jsx'
 import { ImageViewer } from './ImageViewer.jsx'
 import { PdfViewer } from './PdfViewer.jsx'
@@ -46,17 +45,8 @@ export function DocumentPreview({ file, kind, url }) {
         />
       )
     }
-    return <PdfViewer url={url} title={pdfTitle} />
-  }
-
-  function renderOpenInNewTab() {
-    if (kind !== 'pdf') return null
-    return (
-      <a className="preview__link" href={getPdfViewerUrl(url)} target="_blank" rel="noopener noreferrer">
-        <Icon name="externalLink" size={16} />
-        {t('upload.preview.openInNewTab')}
-      </a>
-    )
+    // A PDF is drawn by the application's own PDF.js onto a canvas (no browser plugin: the production policy forbids <object>).
+    return <PdfViewer file={file} title={pdfTitle} />
   }
 
   let body
@@ -90,7 +80,6 @@ export function DocumentPreview({ file, kind, url }) {
         <h3 id="preview-heading">{t('upload.preview.heading')}</h3>
         {canPreview && (
           <div className="preview__header-actions">
-            {renderOpenInNewTab()}
             <button
               type="button"
               className="button button--secondary button--sm"
@@ -130,7 +119,6 @@ export function DocumentPreview({ file, kind, url }) {
                 <h2 id="preview-dialog-title" className="preview-dialog__title" dir="auto" title={file.name}>
                   {file.name}
                 </h2>
-                {renderOpenInNewTab()}
               </div>
               <div className="preview-dialog__body">{renderViewer()}</div>
             </div>

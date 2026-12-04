@@ -22,6 +22,7 @@ import { ACTION } from '../src/state/documentSession/documentReducer.js'
 import { createReviewSession } from '../src/state/documentSession/reviewSession.js'
 import { createContractServer, parseMultipart, ROUTES } from '../scripts/contract-server/server.mjs'
 import { buildSnapshot } from '../scripts/contract-server/fixtures.mjs'
+import { makePdfBytes } from './pdfHelpers.js'
 
 const read = (relative) => readFileSync(new URL(relative, import.meta.url), 'utf8').replaceAll(String.fromCharCode(13, 10), String.fromCharCode(10))
 const yaml = read('../docs/api/openapi.draft.yaml')
@@ -171,9 +172,9 @@ describe('the draft contract is consistent', () => {
     assert.equal(operations.filter((operation) => operation.path.startsWith('/audit-log')).length, 1) // decision 32: view only
     assert.ok(!operations.some((operation) => /audit/i.test(operation.operationId) && /export/i.test(operation.operationId)))
     // PNG/JPG are never export formats (decision 8).
-    assert.match(yaml, /format: \{ type: string, enum: \[docx, xlsx, pdf, json\] \}/)
+    assert.match(yaml, /format: \{ type: string, enum: \[docx, xlsx, pdf, json, sql\] \}/)
     // Roles: exactly two (decision 39).
-    assert.match(yaml, /Role:\n\s+type: string\n\s+enum: \[employee, admin\]/)
+    assert.match(yaml, /Role:\n\s+type: string\n\s+enum: \[employee, admin, guest\]/)
   })
 
   test('the documentation files exist and the open questions are separated from the confirmed requirements', () => {
@@ -373,9 +374,12 @@ describe('representative requests against the contract server', () => {
   })
 
   describe('registering a document (decisions 1, 35, 36, 37, 41, 48)', () => {
-    const upload = (client, { name = 'جديد.pdf', size = 2048, type = 'application/pdf', pages = [1, 3], totalPages = 4, extra = {} } = {}) => {
+    // Intentional change (final remediation batch): the server now READS the page count of an uploaded PDF, so a PDF upload is a real PDF of
+    // `totalPages` pages unless `size` is given (the size checks refuse before the file is read, so placeholder bytes still serve there).
+    const upload = async (client, { name = 'جديد.pdf', size, type = 'application/pdf', pages = [1, 3], totalPages = 4, extra = {} } = {}) => {
       const form = new FormData()
-      form.append('file', new File([new Uint8Array(size)], name, { type }))
+      const bytes = type === 'application/pdf' && size === undefined ? await makePdfBytes(totalPages) : new Uint8Array(size ?? 2048)
+      form.append('file', new File([bytes], name, { type }))
       form.append('selectedPages', typeof pages === 'string' ? pages : JSON.stringify(pages))
       form.append('totalPages', String(totalPages))
       for (const [key, value] of Object.entries(extra)) form.append(key, value)
@@ -392,7 +396,7 @@ describe('representative requests against the contract server', () => {
       assert.deepEqual(record.snapshot.selectedPages, [1, 3]) // pages 2 and 4 are not failures: they simply have no record
       assert.equal(record.snapshot.pages.every((page) => page.processing.status === 'notProcessed'), true)
       assert.equal((await documents.getSummary(registered.documentId)).state, 'pending')
-      assert.equal((await documents.getOriginalFile(registered.documentId)).size, 2048)
+      assert.equal((await documents.getOriginalFile(registered.documentId)).size, (await makePdfBytes(4)).length)
       const queue = await client.get('/queue')
       assert.deepEqual(queue.jobs.map((job) => job.documentId), ['fx-pending', registered.documentId])
     })

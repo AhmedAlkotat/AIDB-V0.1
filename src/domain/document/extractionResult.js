@@ -8,6 +8,7 @@
 
 import { findIdConflict } from './document.js'
 import { normalizeOrder } from './elements.js'
+import { resolveReadingOrder } from './readingOrder.js'
 import { deepClone, isPlainObject } from './utils.js'
 import { validateElements } from './validation.js'
 
@@ -28,7 +29,8 @@ export function checkExtractionResult(document, pageNumber, elements) {
 
   let copy
   try {
-    copy = normalizeOrder(deepClone(elements))
+    // Batch 2: the reading order is the DECLARED `order` when the model gave a complete one, otherwise the order received (readingOrder.js).
+    copy = normalizeOrder(resolveReadingOrder(deepClone(elements)).elements)
   } catch {
     return { ok: false, code: INVALID_EXTRACTION_RESULT, problem: EXTRACTION_PROBLEM.invalidElements, errors: [] }
   }

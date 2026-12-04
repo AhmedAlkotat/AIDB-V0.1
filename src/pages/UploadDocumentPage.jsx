@@ -23,6 +23,9 @@ import { FILE_ERROR, validateDocumentFile } from '../utils/documentFile.js'
 import { getAllPages, PAGE_SELECTION_MODE, parsePageSelection } from '../utils/pageSelection.js'
 import { checkFileSize, checkSelectedPageCount, mbToBytes } from '../utils/uploadLimits.js'
 
+// Decision 53: direct camera capture is NOT offered here. The institutional capture station (/capture-station, a separate entry
+// point used on assigned institution phones) is the only place with a camera; this page keeps file upload and drag-and-drop.
+
 // Why "Start processing" is disabled (maps to upload.actions.blocked.*).
 function getStartBlockReason({ selected, pdf, selectedPages, limits, availability, fileLimit, pageLimit }) {
   if (!selected) return 'noFile'
@@ -341,7 +344,12 @@ export default function UploadDocumentPage({ workflow = documentWorkflowService,
               </FileInfoPanel>
               {errorAlert}
               <section className="card upload-card upload-card--compact" aria-label={t('upload.dropzone.ariaLabel')}>
-                <DocumentDropZone compact inputRef={inputRef} maxFileSizeBytes={maxFileSizeBytes} onFilesSelected={handleFilesSelected} />
+                <DocumentDropZone
+                  compact
+                  inputRef={inputRef}
+                  maxFileSizeBytes={maxFileSizeBytes}
+                  onFilesSelected={handleFilesSelected}
+                />
               </section>
             </>
           ) : (

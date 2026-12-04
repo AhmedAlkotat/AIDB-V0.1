@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from '../../hooks/useTranslation.js'
 import { Icon } from '../common/Icon.jsx'
+import { DEFAULT_RESULT_TAB } from './resultTabs.js'
 import { ResultTabs } from './ResultTabs.jsx'
 
 const noop = () => ({ ok: false })
@@ -12,7 +13,7 @@ function VersionViewer({ version, onClose }) {
   const dialogRef = useRef(null)
   const titleId = useId()
   const [pageNumber, setPageNumber] = useState(version.snapshot.selectedPages[0])
-  const [tab, setTab] = useState('texts')
+  const [tab, setTab] = useState(DEFAULT_RESULT_TAB)
   const page = version.snapshot.pages.find((candidate) => candidate.pageNumber === pageNumber) ?? version.snapshot.pages[0]
 
   useEffect(() => {

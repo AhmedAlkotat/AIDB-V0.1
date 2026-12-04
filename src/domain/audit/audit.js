@@ -17,10 +17,13 @@ const DAY_MS = 24 * 60 * 60 * 1000
 export const AUDIT_ACTIONS = Object.freeze({
   approval: ['approved'],
   approvedEdits: ['newVersionCreated', 'reapproved'],
-  employeeAccounts: ['employeeCreated', 'employeeUpdated', 'employeePasswordSet', 'employeeDeactivated', 'employeeReactivated'],
+  // Decision 53: device registration, revocation and replacement are account administration; device enrollment and capture-station
+  // sign-ins are authentication. No new category (the eight categories are decision 31). Batch 1 follow-up (approved): a capture POLICY
+  // REFUSAL is `authentication` > `capturePolicyRefused`: it names the employee (actor), the device and the reason; never an image, text or secret.
+  employeeAccounts: ['employeeCreated', 'employeeUpdated', 'employeePasswordSet', 'employeeDeactivated', 'employeeReactivated', 'deviceEnrollmentCreated', 'deviceRevoked', 'deviceReplaced'],
   restore: ['restoreCompleted', 'restoreFailed', 'restoreCancelled'],
   backups: ['backupCreated', 'backupFailed'],
-  authentication: ['loginSucceeded', 'loginFailed'],
+  authentication: ['loginSucceeded', 'loginFailed', 'deviceEnrolled', 'deviceEnrollmentRejected', 'captureLoginSucceeded', 'captureLoginFailed', 'captureSignedOut', 'capturePolicyRefused'],
   uploads: ['documentUploaded'],
   processing: ['processingStarted', 'processingRetried', 'processingFailed'],
 })

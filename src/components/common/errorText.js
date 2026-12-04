@@ -17,8 +17,10 @@
 //   state / storage    blocked, invalidState, notEligible, storage*, size  see below
 
 const SYSTEM = ['forbidden', 'notFound', 'invalidInput', 'blocked', 'notConnected', 'unauthenticated', 'network']
-const WORKFLOW = ['storageFull', 'insufficientStorage', 'fileTooLarge', 'tooManyPages', 'invalidState', 'notEligible', 'lockHeld', 'lockLost', 'noSuchVersion', 'revisionConflict', 'unsupportedFileType']
-const AUTH = ['invalidCredentials', 'accountDisabled', 'missingFields']
+const WORKFLOW = ['storageFull', 'insufficientStorage', 'fileTooLarge', 'tooManyPages', 'invalidState', 'notEligible', 'lockHeld', 'lockLost', 'noSuchVersion', 'revisionConflict', 'unsupportedFileType', 'guestLimitReached']
+const AUTH = ['invalidCredentials', 'accountDisabled', 'missingFields', 'guestDisabled']
+// Decision 53: the capture-device codes (Admin device management and the capture station).
+const CAPTURE = ['deviceNotEnrolled', 'deviceRevoked', 'enrollmentCodeInvalid', 'idempotencyConflict', 'capturePolicyDenied', 'capturePolicyUnknown', 'assistUnavailable']
 
 // The key for `code`, or the generic one. `genericKey` is the screen's fallback (both generic texts say the same thing).
 export function errorTextKey(code, genericKey = 'systemErrors.unknown') {
@@ -27,5 +29,6 @@ export function errorTextKey(code, genericKey = 'systemErrors.unknown') {
   if (SYSTEM.includes(code)) return `systemErrors.${code}`
   if (AUTH.includes(code)) return `auth.errors.${code}`
   if (code === 'duplicateIdentifier') return 'employees.errors.duplicateIdentifier'
+  if (CAPTURE.includes(code)) return `captureErrors.${code}`
   return genericKey
 }

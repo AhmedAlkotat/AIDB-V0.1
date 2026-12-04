@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createDemoPdfBytes } from '../../src/data/mock/demoPdf.js'
 import { sleep } from './cdp.mjs'
-import { BASE_URL, runChecks, setLanguage, startProcessing } from './harness.mjs'
+import { BASE_URL, runChecks, selectInBlock, setLanguage, startProcessing } from './harness.mjs'
 
 const dir = join(tmpdir(), 'aidp-browser-checks', 'documents-admin')
 mkdirSync(dir, { recursive: true })
@@ -168,9 +168,9 @@ await runChecks('Document management: Admin, limits and storage (Batch D)', asyn
   await page.waitFor(`document.querySelector('.review-header__badges .badge--warning')`, { timeout: 8000 })
   check('after creating it the document is an editable NEW version (marked), not approved', (await text(page, '.review-header__badges')).includes('إصدار جديد') && !(await exists(page, '.review-header__badges .badge--success')))
   await page.waitFor(`document.querySelector('[data-lock=held]')`, { timeout: 5000 })
-  await page.waitFor(`document.querySelector('.element-card')`, { timeout: 5000 })
+  await page.waitFor(`document.querySelector('.doc-prose > [data-id]')`, { timeout: 5000 })
   check('the version history still lists version 1 and announces the new one in progress', (await count(page, '.version-history__list li')) === 1 && (await text(page, '.version-history')).includes('قيد التحرير'))
-  await page.eval(`document.querySelector('.element-card--paragraph textarea').focus()`)
+  await selectInBlock(page, 1, 99999) // the caret at the end of the first paragraph
   await page.type(' — تعديل المدير')
   await page.eval(`document.activeElement.blur()`)
   await page.waitFor(`document.querySelector('.save-status--saved')`, { timeout: 8000 })

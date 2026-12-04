@@ -41,29 +41,48 @@ export function createHttpEditLockService({ client = defaultClient, intervalMs =
     return body === null || body === undefined ? null : toLock(body)
   }
 
+  // M2: a poll answer can be OLDER than a change this service made itself. Example: the poll asks "who holds it?" (nobody), then the user's
+  // "start editing" is granted, then the poll's answer ("nobody") arrives and would say the lock ended. Every call that changes the lock
+  // (acquire, renew, release, the check that renews) bumps a per-document counter before it is sent and after it is answered; a poll whose
+  // request overlapped such a call is dropped (the next poll, 5 s later, tells the truth).
+  const changes = new Map()
+  const bump = (documentId) => changes.set(documentId, (changes.get(documentId) ?? 0) + 1)
+  const changing = async (documentId, task) => {
+    bump(documentId)
+    try {
+      return await task()
+    } finally {
+      bump(documentId)
+    }
+  }
+
   return {
     isMock: false,
 
-    acquire: async (documentId) => {
-      const body = await call(() => client.post(lockPath(documentId)))
-      expectBody(body, (value) => isObject(value) && typeof value.granted === 'boolean', 'lock answer')
-      return { granted: body.granted, lock: toLock(body.lock) }
-    },
+    acquire: (documentId) =>
+      changing(documentId, async () => {
+        const body = await call(() => client.post(lockPath(documentId)))
+        expectBody(body, (value) => isObject(value) && typeof value.granted === 'boolean', 'lock answer')
+        return { granted: body.granted, lock: toLock(body.lock) }
+      }),
 
-    renew: async (documentId) => {
-      const body = await call(() => client.put(lockPath(documentId)))
-      expectBody(body, isObject, 'lock answer')
-      return { lock: toLock(body.lock) }
-    },
+    renew: (documentId) =>
+      changing(documentId, async () => {
+        const body = await call(() => client.put(lockPath(documentId)))
+        expectBody(body, isObject, 'lock answer')
+        return { lock: toLock(body.lock) }
+      }),
 
-    release: async (documentId) => {
-      await call(() => client.delete(lockPath(documentId)))
-    },
+    release: (documentId) =>
+      changing(documentId, async () => {
+        await call(() => client.delete(lockPath(documentId)))
+      }),
 
-    assertHeld: async (documentId) => {
-      const body = await call(() => client.put(lockPath(documentId)))
-      expectBody(body, (value) => isObject(value) && isObject(value.lock), 'lock answer')
-    },
+    assertHeld: (documentId) =>
+      changing(documentId, async () => {
+        const body = await call(() => client.put(lockPath(documentId)))
+        expectBody(body, (value) => isObject(value) && isObject(value.lock), 'lock answer')
+      }),
 
     subscribe(documentId, listener) {
       let last // undefined = nothing seen yet
@@ -73,7 +92,9 @@ export function createHttpEditLockService({ client = defaultClient, intervalMs =
         if (busy || !isActive()) return
         busy = true
         try {
+          const generation = changes.get(documentId) ?? 0
           const lock = await readLock(documentId)
+          if ((changes.get(documentId) ?? 0) !== generation) return // overlapped a change made by this service: the answer may be older than it
           const key = keyOf(lock)
           if (last === undefined || key !== last) {
             last = key

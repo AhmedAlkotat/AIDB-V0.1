@@ -24,6 +24,7 @@ import { registerSessionUnsavedWork } from '../src/state/auth/unsavedWork.js'
 import { createReviewSession } from '../src/state/documentSession/reviewSession.js'
 import { createContractServer } from '../scripts/contract-server/server.mjs'
 import { withCookies } from './httpHelpers.js'
+import { makePdfFile } from './pdfHelpers.js'
 
 const PASSWORDS = { employee: 'fixture-employee', employee2: 'fixture-employee2', admin: 'fixture-admin' }
 const failure = (promise) => promise.then(() => assert.fail('expected a failure'), (error) => error)
@@ -390,7 +391,7 @@ describe('HTTP mode against the contract server', () => {
       const employee = browser()
       await employee.signIn('employee')
       assert.deepEqual(await employee.workflow.getUploadAvailability(), { available: true, reason: null })
-      const file = new File([new Uint8Array([37, 80, 68, 70, 45])], 'فاتورة.pdf', { type: 'application/pdf' })
+      const file = await makePdfFile('فاتورة.pdf', 2) // intentional change: the contract server now reads the real page count of an upload
       const registered = await employee.workflow.registerDocument({ file, fileName: 'فاتورة.pdf', pageSelection: { mode: 'selected', pages: [1, 2] } })
       assert.match(registered.documentId, /^doc-/)
       const queue = await employee.workflow.getQueue()

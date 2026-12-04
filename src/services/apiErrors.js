@@ -17,6 +17,8 @@ export const SERVER_ERROR_CODES = Object.freeze([
   'sessionExpired',
   'invalidCredentials',
   'accountDisabled',
+  'guestDisabled',
+  'guestLimitReached',
   'missingFields',
   'forbidden',
   'notFound',
@@ -34,6 +36,15 @@ export const SERVER_ERROR_CODES = Object.freeze([
   'lockLost',
   'noSuchVersion',
   'revisionConflict',
+  // Decision 53 (institutional capture stations, PROPOSED codes; services/captureErrors.js)
+  'deviceNotEnrolled',
+  'deviceRevoked',
+  'enrollmentCodeInvalid',
+  'idempotencyConflict',
+  // Batch 1 (capture policy and page checks, PROPOSED codes; services/captureErrors.js)
+  'capturePolicyDenied',
+  'capturePolicyUnknown',
+  'assistUnavailable',
   'unknown',
 ])
 
@@ -85,7 +96,7 @@ export function toSystemError(error) {
   return mapped
 }
 
-const AUTH_CODES = { invalidCredentials: AUTH_ERROR.invalidCredentials, accountDisabled: AUTH_ERROR.accountDisabled, missingFields: AUTH_ERROR.missingFields, network: AUTH_ERROR.network }
+const AUTH_CODES = { invalidCredentials: AUTH_ERROR.invalidCredentials, accountDisabled: AUTH_ERROR.accountDisabled, guestDisabled: AUTH_ERROR.guestDisabled, missingFields: AUTH_ERROR.missingFields, network: AUTH_ERROR.network }
 
 export function toAuthError(error) {
   if (error instanceof AuthError) return error

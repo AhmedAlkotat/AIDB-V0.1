@@ -41,6 +41,8 @@ import {
 export const SESSION_EXPIRED = 'sessionExpired'
 export const SESSION_USER_MISMATCH = 'sessionUserMismatch'
 export const LOGGED_OUT_ELSEWHERE = 'loggedOutElsewhere'
+// Batch 2: a guest session ended (it expired, or the Admin switched guest mode off). Its data is DELETED, so there is nothing to sign back in to.
+export const GUEST_SESSION_ENDED = 'guestSessionEnded'
 
 export const AUTH_STATUS = Object.freeze({
   initializing: 'initializing',
@@ -210,6 +212,23 @@ export function createAuthStore(service, { hasUnsavedWork = defaultHasUnsavedWor
 
     // The user's own explicit sign-out. The user is signed out locally even when the server could not be told. From the 'expired'
     // state this is also the explicit choice to give the preserved edits up. The other tabs of this browser are told once.
+    // Batch 2: starts a temporary guest session (no credentials). The same rules as a sign-in: one at a time, nothing while signed in.
+    async loginAsGuest() {
+      if (state.isSubmitting || state.status === AUTH_STATUS.authenticated || typeof service.loginAsGuest !== 'function') return false
+      const mine = ++epoch
+      setState({ isSubmitting: true, error: null })
+      try {
+        const user = await service.loginAsGuest()
+        if (mine !== epoch) return false
+        setState({ status: AUTH_STATUS.authenticated, user, error: null, isSubmitting: false })
+        return true
+      } catch (error) {
+        if (mine !== epoch) return false
+        setState({ status: AUTH_STATUS.unauthenticated, user: null, error: errorCodeOf(error), isSubmitting: false })
+        return false
+      }
+    },
+
     async logout() {
       if (state.status !== AUTH_STATUS.authenticated && state.status !== AUTH_STATUS.expired) return
       const wasExpired = state.status === AUTH_STATUS.expired
@@ -257,6 +276,14 @@ export function createAuthStore(service, { hasUnsavedWork = defaultHasUnsavedWor
     // The server rejected our credentials (HTTP 401) while signed in.
     expireSession() {
       if (state.status !== AUTH_STATUS.authenticated) return
+      // A guest session cannot be signed back into: its data was deleted with it. Nothing is preserved or revalidated; the visitor is told so.
+      if (state.user?.role === 'guest') {
+        registry.discard()
+        epoch += 1
+        setState({ status: AUTH_STATUS.unauthenticated, user: null, error: GUEST_SESSION_ENDED, isSubmitting: false, sessionExpiring: false, recovery: null })
+        Promise.resolve(service.logout()).catch(() => {})
+        return
+      }
       // Decision 51: authentication is over NOW. Unsaved edits are preserved in memory behind the sign-in step; nothing is kept
       // visible and nothing is extended because work is unsaved.
       if (hasUnsavedWork()) {

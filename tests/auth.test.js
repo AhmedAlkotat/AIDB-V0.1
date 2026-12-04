@@ -8,7 +8,7 @@
 
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
-import { ADMIN_ROLES, ALL_ROLES, USER_ROLES } from '../src/constants/roles.js'
+import { ADMIN_ROLES, ALL_ROLES, INSTITUTIONAL_ROLES, USER_ROLES } from '../src/constants/roles.js'
 import { DEMO_REVIEW_IDS, seedDemoReviewDocuments } from '../src/data/mock/reviewDemo.mock.js'
 import { createMockAuthService, getMockAccounts, MOCK_SESSION_KEY } from '../src/dev/mockAuthService.js'
 import { getNavigationGroup, navigationItems } from '../src/routes/navigation.js'
@@ -59,8 +59,9 @@ const memoryStorage = () => {
 }
 
 describe('roles', () => {
-  test('there are exactly two roles: employee and the Admin', () => {
-    assert.deepEqual([...ALL_ROLES].sort(), ['employee', 'orgAdmin'])
+  test('there are two institutional roles (employee and the Admin) and, from Batch 2, the temporary guest of a demonstration session', () => {
+    assert.deepEqual([...ALL_ROLES].sort(), ['employee', 'guest', 'orgAdmin'])
+    assert.deepEqual([...INSTITUTIONAL_ROLES].sort(), ['employee', 'orgAdmin']) // a guest is never an institutional account
     assert.deepEqual([...ADMIN_ROLES], ['orgAdmin'])
   })
 })
@@ -358,7 +359,8 @@ describe('role-based navigation', () => {
 
   test('the Admin sees everything the employee sees plus the Admin section', () => {
     const ids = idsFor(USER_ROLES.orgAdmin)
-    assert.deepEqual(ids, ['dashboard', 'upload', 'archive', 'corrections', 'templates', 'notifications', 'adminEmployees', 'adminRecycleBin', 'adminBackups', 'adminAuditLog', 'adminStorage', 'adminSettings', 'settings'])
+    // Decision 53 (intentional change): the Admin section gained "institutional devices" right after employee management.
+    assert.deepEqual(ids, ['dashboard', 'upload', 'archive', 'corrections', 'templates', 'notifications', 'adminEmployees', 'adminDevices', 'adminRecycleBin', 'adminBackups', 'adminAuditLog', 'adminStorage', 'adminSettings', 'settings'])
   })
 
   test('an unknown or missing role sees nothing', () => {

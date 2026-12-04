@@ -6,6 +6,7 @@
 //
 // IMPORTANT: this proves wording and structure. Nothing here has been run against the real Backend.
 
+import { realpathSync } from 'node:fs'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { after, before, describe, test } from 'node:test'
@@ -15,7 +16,8 @@ import { translate, translations } from '../src/i18n/translations.js'
 import { ACTION } from '../src/state/documentSession/documentReducer.js'
 import { makeEditor } from './helpers.js'
 
-const root = process.cwd()
+// The drive letter must have the case Node itself uses (c:\ vs C:\), or React loads twice (one copy per spelling) and hooks fail.
+const root = realpathSync.native(process.cwd())
 const require = createRequire(`${root}/package.json`)
 const React = require('react')
 const { renderToString } = require('react-dom/server')
@@ -98,6 +100,9 @@ describe('H-1: the wording of a REAL service never describes a simulation (both 
       /^review\.approval\.noBackend$/, // the Mock-only approval note (a real service shows review.approval.serverNote)
       /^review\.approval\.notice\.notConnected\.text$/, // the not-connected stub only
       /^upload\.processing\.notConnectedText$/, // the not-connected stub only
+      // Batch 2: the guest DEMONSTRATION MODE is a real, named feature of the product (a temporary, isolated session), not a simulation of a
+      // missing service: its texts say "demonstration" / "temporary" because that is what the mode is. Reviewed as a group.
+      /^guest\./, /^auth\.login\.guest\./, /^roles\.guest$/, /^auth\.errors\.guest(Disabled|SessionEnded)$/, /^audit\.actions\.guest(SessionStarted|SessionEnded)$/, /^systemSettings\.guest\./, /^workflow\.errors\.guestLimitReached$/,
       /^review\.save\.temporaryShort$/, /^review\.leave\.reasons\.temporaryStorage$/, // shown only while the store is not durable (Mock)
     ]
     const offenders = []

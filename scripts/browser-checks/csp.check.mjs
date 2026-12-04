@@ -20,6 +20,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { launchBrowser, sleep } from './cdp.mjs'
+import { pasteInto, selectInBlock, toolbar, typeInFirstBlock } from './harness.mjs'
 import { makeArabicPdf } from './make-arabic-pdfs.mjs'
 import { startStaticServer } from './static-server.mjs'
 
@@ -40,6 +41,7 @@ export const STRICT_CSP = [
   "font-src 'self'", // Cairo and the PDF.js standard fonts come from this origin
   "connect-src 'self' blob:", // the API (same origin) and PDF.js reading its own assets
   "worker-src 'self' blob:", // the PDF.js worker
+  "manifest-src 'self'", // Batch 2: the PWA manifest (its icons are local images, already covered by img-src); without it default-src 'none' blocks the manifest
   "object-src 'none'",
   "base-uri 'none'",
   "form-action 'self'",
@@ -125,6 +127,29 @@ try {
   const rotated = await page.eval(`(() => { const buttons = [...document.querySelectorAll('.viewer-toolbar button')]; buttons[2]?.click(); return buttons.length })()`)
   await sleep(1500)
   check('rotation and the review controls still work under the policy', rotated > 0)
+
+  // M1: the document editor (ProseMirror) in the PRODUCTION build under the same policy: typing, formatting (alignment and size are data attributes
+  // + generated rules, never inline styles), a table, a paste, undo, and the formatted result in the JSON tab.
+  await page.waitFor(`document.querySelector('.doc-prose > [data-id]')`, { timeout: 20000 })
+  await page.waitFor(`document.querySelector('[data-lock=held]')`, { timeout: 15000 })
+  await typeInFirstBlock(page, 'عنوان كُتب تحت سياسة CSP صارمة')
+  await selectInBlock(page, 0, 0, 5)
+  await toolbar(page, 'bold')
+  await toolbar(page, 'align-center')
+  await page.eval(`(() => { const el = document.querySelector('[data-command=fontSize]'); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(el, '24'); el.dispatchEvent(new Event('change', { bubbles: true })) })()`)
+  await sleep(300)
+  await toolbar(page, 'insert-table')
+  await pasteInto(page, { html: '<p style="color:red">منسوخ <b>عريض</b></p>', text: 'منسوخ عريض' })
+  await sleep(300)
+  await toolbar(page, 'undo')
+  await sleep(500)
+  const editorState = await page.eval(`(() => { const first = document.querySelector('.doc-prose > [data-id]'); return { text: first.innerText.trim(), align: first.dataset.align, size: first.dataset.size, fontSize: getComputedStyle(first).fontSize, textAlign: getComputedStyle(first).textAlign, bold: Boolean(first.querySelector('strong')), inlineStyles: document.querySelectorAll('.doc-prose [style]').length, tables: document.querySelectorAll('.doc-prose table').length } })()`)
+  check('the document editor works under the policy: typing, bold, alignment and size are applied and RENDERED (no inline styles), a table can be inserted', editorState.text.includes('CSP') && editorState.bold && editorState.align === 'center' && editorState.fontSize === '32px' && editorState.textAlign === 'center' && editorState.inlineStyles === 0 && editorState.tables >= 1, JSON.stringify(editorState))
+  await page.click('[data-tab="json"]')
+  await page.waitFor(`document.querySelector('.json-preview__code')`, { timeout: 10000 })
+  const jsonText = await page.eval(`document.querySelector('.json-preview__code').textContent`)
+  check('the formatting reached the canonical data (the optional format of the first element) under the policy', jsonText.includes('"format"') && jsonText.includes('"bold"') && jsonText.includes('"align": "center"') && jsonText.includes('"size": 24'))
+  await page.click('[data-tab="unified"]')
 
   await sleep(500)
   const inPage = await page.eval(`window.__cspViolations`)

@@ -10,7 +10,7 @@
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { BASE_URL, openReview, openUploadedReview, runChecks, setLanguage, setSidebarOpen, startProcessing } from './harness.mjs'
+import { BASE_URL, blockSelector, EDITOR, openReview, openUploadedReview, runChecks, selectIn, setLanguage, setSidebarOpen, startProcessing, toolbar, waitForBlocks } from './harness.mjs'
 import { sleep } from './cdp.mjs'
 import { makeArabicPdf, makeArabicPdfs } from './make-arabic-pdfs.mjs'
 
@@ -253,68 +253,77 @@ await runChecks('UAT fixes (UAT-01 … UAT-05)', async ({ browser, check }) => {
   check('UAT-04 other pages keep the maximum content width (the review page alone is wide)', (await page.eval(`document.querySelector('.app-content').getBoundingClientRect().width`)) <= 1321)
   }
 
-  // ============================================================ UAT-05: tables
+  // ============================================================ UAT-05: tables (inside the continuous document editor, M1)
   if (want('UAT-05')) {
   for (const [w, h] of [[1366, 768], [1920, 1080]]) {
     for (const language of ['ar', 'en']) {
       await openReview(page, { width: w, height: h, language })
       await setSidebarOpen(page, true)
-      await page.waitFor(`document.querySelectorAll('.element-card').length >= 3`, { timeout: 15000 })
-      await page.eval(`document.querySelector('[data-tab="tables"]').click()`) // tables have their own tab (decision 4)
-      await page.waitFor(`document.querySelector('.insert-point__button')`)
-      await page.click('.insert-point__button')
-      await page.waitFor(`document.querySelector('.insert-point__menu')`)
-      await page.eval(`document.querySelector('.insert-point__menu .button--secondary').click()`) // table (the only type of this tab)
-      await page.waitFor(`document.querySelector('.element-card .table-editor')`)
+      await waitForBlocks(page, 3)
+      await page.eval(`document.querySelector('[data-tab="unified"]').click()`)
+      await page.eval(`document.querySelector('${EDITOR}').blur()`)
+      const tablesBefore = await page.eval(`[...document.querySelectorAll('${EDITOR} table.doc-table')].map((t) => t.dataset.id)`)
+      await toolbar(page, 'insert-table') // the toolbar inserts a table after the block under the caret
+      await page.waitFor(`document.querySelectorAll('${EDITOR} table.doc-table').length === ${tablesBefore.length + 1}`)
       await sleep(300)
+      // the table under test is the one just inserted (the fixture page has a table of its own)
+      const lastTable = `[...document.querySelectorAll('${EDITOR} table.doc-table')].find((t) => !${JSON.stringify(tablesBefore)}.includes(t.dataset.id))`
       const geometry = () => page.eval(`(() => {
-        const card = document.querySelector('.element-card:has(.table-editor)'); const scroll = card.querySelector('.table-editor__scroll'); const table = card.querySelector('table')
-        const cells = [...card.querySelectorAll('tbody tr:first-child td:not(.table-editor__row-tools)')].map((td) => td.getBoundingClientRect().width)
-        return { client: scroll.clientWidth, scrollW: scroll.scrollWidth, cols: cells.length, rows: card.querySelectorAll('tbody tr').length, cells, tableW: table.getBoundingClientRect().width, dir: getComputedStyle(table).direction }
+        const table = ${lastTable}
+        const cells = [...table.querySelectorAll('tr:first-child td')].map((td) => td.getBoundingClientRect().width)
+        return { client: table.clientWidth, scrollW: table.scrollWidth, cols: cells.length, rows: table.querySelectorAll('tr').length, cells, dir: getComputedStyle(table).direction }
       })()`)
+      const caretInTable = async (row, column) => {
+        const index = await page.eval(`[...document.querySelectorAll('${EDITOR} > [data-id]')].indexOf(${lastTable})`)
+        await selectIn(page, `${blockSelector(index)} tr:nth-child(${row}) td:nth-child(${column})`, 0)
+      }
       const label = `UAT-05 ${w}x${h} ${language.toUpperCase()}`
       let g = await geometry()
       check(`${label}: a new empty ${g.rows}x${g.cols} table fits the editor without sideways scrolling (${Math.round(g.scrollW)} <= ${Math.round(g.client)})`, g.scrollW <= g.client + 1, JSON.stringify(g))
       check(`${label}: its columns share the width equally`, Math.max(...g.cells) - Math.min(...g.cells) <= 2, JSON.stringify(g.cells))
-      check(`${label}: cells are no wider than needed (each <= ${Math.round(g.client / g.cols)}px)`, g.cells.every((c) => c <= g.client / g.cols), JSON.stringify(g.cells))
-      const clickIn = (js) => page.eval(`(() => { const card = document.querySelector('.element-card:has(.table-editor)'); ${js} })()`)
-      // grow to 4 columns (still compact), then to 12 (must scroll, with readable cells)
-      for (let i = 0; i < 2; i += 1) await clickIn(`card.querySelectorAll('.table-editor__column-tools')[0].querySelectorAll('button')[0].click()`)
-      await sleep(300)
+      check(`${label}: cells are no wider than needed (each <= ${Math.round(g.client / g.cols) + 2}px)`, g.cells.every((c) => c <= g.client / g.cols + 2), JSON.stringify(g.cells))
+      // grow to 4 columns (still compact), then to 12 (must scroll sideways, with readable cells)
+      await caretInTable(1, 1)
+      await toolbar(page, 'column-after')
       g = await geometry()
       check(`${label}: ${g.cols} columns still fit when there is room`, g.cols === 4 && (g.scrollW <= g.client + 1 || g.cells.every((c) => c >= 80)), JSON.stringify(g))
-      for (let i = 0; i < 8; i += 1) await clickIn(`card.querySelectorAll('.table-editor__column-tools')[0].querySelectorAll('button')[0].click()`)
+      for (let i = 0; i < 8; i += 1) await toolbar(page, 'column-after')
       await sleep(300)
       g = await geometry()
       check(`${label}: ${g.cols} columns scroll sideways (genuinely needed) with readable cells (min ${Math.round(Math.min(...g.cells))}px)`, g.cols === 12 && g.scrollW > g.client && Math.min(...g.cells) >= 80, JSON.stringify(g))
       // editing, rows, undo/redo, JSON
-      await clickIn(`card.querySelector('tbody tr:first-child td input').focus()`)
+      await caretInTable(1, 1)
       await page.type('خلية ١')
-      await clickIn(`card.querySelector('tbody tr:first-child td input').blur()`)
-      await clickIn(`card.querySelector('.table-editor__row-tools button').click()`) // add a row after row 1
+      await sleep(700) // typing is committed after a short pause: the row below is a step of its own
+      await toolbar(page, 'row-after') // add a row after row 1
       await sleep(300)
       g = await geometry()
-      check(`${label}: adding a row works (${g.rows} rows)`, g.rows === 3)
+      check(`${label}: adding a row works (${g.rows} rows)`, g.rows === 4)
       await page.eval(`document.querySelector('[data-tab="json"]').click()`) // the JSON tab
       await page.waitFor(`document.querySelector('.json-preview__code')`)
-      const json = await page.eval(`(() => { const find = (o) => { if (o && typeof o === 'object') { if (o.type === 'table') return o; for (const v of Object.values(o)) { const r = find(v); if (r) return r } } return null }; const t = find(JSON.parse(document.querySelector('.json-preview__code').textContent)); return { rows: t.content.rows.length, cols: t.content.rows[0].cells.length, first: t.content.rows[0].cells[0].text } })()`)
+      const json = await page.eval(`(() => { const tables = []; const collect = (o) => { if (o && typeof o === 'object') { if (o.type === 'table') tables.push(o); for (const v of Object.values(o)) collect(v) } }; collect(JSON.parse(document.querySelector('.json-preview__code').textContent)); const t = tables.find((candidate) => !${JSON.stringify(tablesBefore)}.includes(candidate.id)); return { rows: t.content.rows.length, cols: t.content.rows[0].cells.length, first: t.content.rows[0].cells[0].text } })()`)
       check(`${label}: the JSON matches the table on screen (${json.rows}x${json.cols}, first cell "${json.first}")`, json.rows === g.rows && json.cols === g.cols && json.first === 'خلية ١', JSON.stringify(json))
-      await page.eval(`document.querySelector('[data-tab="tables"]').click()`)
-      await page.eval(`document.querySelector('.editor-toolbar__history button').click()`) // undo (the row)
+      await page.eval(`document.querySelector('[data-tab="unified"]').click()`)
+      await page.waitFor(`document.querySelector('${EDITOR}')`)
+      await toolbar(page, 'undo') // undo (the row)
       await sleep(300)
       g = await geometry()
-      check(`${label}: undo removes the added row`, g.rows === 2, JSON.stringify(g))
-      await page.eval(`document.querySelectorAll('.editor-toolbar__history button')[1].click()`) // redo
+      check(`${label}: undo removes the added row`, g.rows === 3, JSON.stringify(g))
+      await toolbar(page, 'redo')
       await sleep(300)
       g = await geometry()
-      check(`${label}: redo brings it back`, g.rows === 3)
-      await clickIn(`const buttons = card.querySelectorAll('.table-editor__row-tools button'); buttons[buttons.length - 1].click()`) // delete the last row
+      check(`${label}: redo brings it back`, g.rows === 4)
+      await caretInTable(2, 2) // the new, empty row
+      await toolbar(page, 'row-delete')
       await sleep(300)
-      check(`${label}: deleting a row works`, (await geometry()).rows === 2)
-      for (let i = 0; i < 10; i += 1) await clickIn(`const tools = card.querySelectorAll('.table-editor__column-tools'); const b = tools[tools.length - 1].querySelectorAll('button')[1]; if (b && !b.disabled) b.click()`)
+      check(`${label}: deleting a row works`, (await geometry()).rows === 3)
+      for (let i = 0; i < 9; i += 1) {
+        await caretInTable(1, 2) // an empty column
+        await toolbar(page, 'column-delete')
+      }
       await sleep(400)
       g = await geometry()
-      check(`${label}: after deleting columns the table is compact again (${g.cols} columns, no scroll)`, g.cols === 2 && g.scrollW <= g.client + 1, JSON.stringify(g))
+      check(`${label}: after deleting columns the table is compact again (${g.cols} columns, no scroll)`, g.cols === 3 && g.scrollW <= g.client + 1, JSON.stringify(g))
     }
   }
   }

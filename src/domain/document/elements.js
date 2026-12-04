@@ -42,7 +42,9 @@ export function createTableContent(grid, { generateId = defaultGenerateId } = {}
       id: (!isRowArray && row.id) || generateId('row'),
       cells: cellInputs.map((cell) => {
         const isCellObject = cell !== null && typeof cell === 'object'
-        return { id: (isCellObject && cell.id) || generateId('cell'), text: isCellObject ? cell.text : cell }
+        // An optional cell format (domain/document/format.js) travels with the cell; validation judges it.
+        const format = isCellObject && cell.format !== undefined ? { format: cell.format } : {}
+        return { id: (isCellObject && cell.id) || generateId('cell'), text: isCellObject ? cell.text : cell, ...format }
       }),
     }
   })

@@ -252,7 +252,7 @@ await runChecks('System administration, notifications and settings (Batch C)', a
 
   // ---------------------------------------------------------------- system settings
   await open(page, '/admin/settings', `document.querySelector('.settings-section')`)
-  check('the settings are grouped into five sections', (await count(page, '.settings-section')) === 5)
+  check('the settings are grouped into six sections (Batch 2 added the guest demonstration section)', (await count(page, '.settings-section')) === 6)
   check('the settings say that values are provisional and simulated', (await page.eval(`document.querySelector('.alert--warning').textContent.includes('لا يقرؤها الخادم ولا شاشة الرفع بعد')`)))
   check('Save is off until something changes', await sectionEval(page, 'الرفع والمعالجة', `section.querySelector('button[type=submit]').disabled`))
   await fill(page, 'الحد الأقصى لحجم الملف', '0', '.settings-section')
@@ -315,7 +315,7 @@ await runChecks('System administration, notifications and settings (Batch C)', a
   await page.click('.queue-item a.button--primary')
   await page.waitFor(`document.querySelector('.review-page')`, { timeout: 15000 })
   await sleep(800)
-  const reviewArabic = await arabic('.review-page .review-header, .review-page .page-navigator, .review-page .editor-toolbar, .review-page .review-bar, .review-page .approval-panel, .review-page h3, .review-page label, .review-page button')
+  const reviewArabic = await arabic('.review-page .review-header, .review-page .page-navigator, .review-page .doc-toolbar, .review-page .review-bar, .review-page .approval-panel, .review-page h3, .review-page label, .review-page button')
   check('the review screen (previously Arabic-only) is now English', reviewArabic.length === 0, reviewArabic.slice(0, 8).join(' '))
 
   check('no console errors during the Admin run', page.consoleErrors.length === 0, page.consoleErrors.join(' | '))

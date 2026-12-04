@@ -3,10 +3,14 @@ import { canViewDocument } from '../domain/document/access.js'
 import { documentService } from '../services/documentService.js'
 import { documentWorkflowService } from '../services/documentWorkflowService.js'
 import { editLockService } from '../services/editLockService.js'
+import { createLockCoordinator } from '../services/editLockCoordinator.js'
 import { SYSTEM_ERROR } from '../services/systemErrors.js'
 import { registerSessionUnsavedWork } from '../state/auth/unsavedWork.js'
 import { createReviewSession, SessionLoadError } from '../state/documentSession/reviewSession.js'
 import { useCurrentUser } from './useCurrentUser.js'
+
+// One coordinator per tab: the sessions opened and closed in this tab never release each other's lock (editLockCoordinator.js).
+const lockCoordinator = createLockCoordinator(editLockService)
 
 // Builds the review session of a loaded record (no side effects). Returns
 // { status: 'ready' | 'missing' | 'forbidden' | 'error', ... }. "forbidden" is what the caller may not see; the SERVER
@@ -24,7 +28,7 @@ function sessionFromRecord(record, { user, service }) {
       processing: documentWorkflowService.pageProcessing,
       role: user.role,
       userId: user.id,
-      lockService: editLockService,
+      lockService: lockCoordinator.forSession(),
       // Decision 51: after an expired authentication the document is read again (its summary, which never moves the revision the
       // session saves on) to check access and revision before the preserved edits may be saved.
       accessCheck: ({ signal } = {}) => service.getSummary(record.id, { signal }),

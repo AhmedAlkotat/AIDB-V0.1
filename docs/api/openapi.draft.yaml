@@ -50,6 +50,8 @@ tags:
   - name: locks
   - name: approval
   - name: export
+  - name: capture-devices
+  - name: capture-station
 
 paths:
   # ------------------------------------------------------------------ authentication
@@ -77,6 +79,50 @@ paths:
         '400': { $ref: '#/components/responses/InvalidInput' }
         '401': { $ref: '#/components/responses/InvalidCredentials' }
         '403': { $ref: '#/components/responses/AccountDisabled' }
+  /auth/guest/availability:
+    get:
+      tags: [auth]
+      operationId: getGuestAvailability
+      summary: >-
+        Batch 2 (PROPOSED, docs/guest-demonstration-mode.md): is the guest demonstration entry offered? Public (the login page asks before anybody is
+        signed in). The frontend shows the entry ONLY when `enabled` is true; an old server that does not have this operation simply has no guest entry.
+      x-service: authService.getGuestAvailability
+      x-status: open-question
+      x-decisions: []
+      x-permission: public
+      security: []
+      responses:
+        '200':
+          description: Whether guest mode is switched on by the Admin, and how long a guest session lasts.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [enabled]
+                properties:
+                  enabled: { type: boolean }
+                  sessionMinutes: { type: integer, minimum: 5, maximum: 480 }
+  /auth/guest:
+    post:
+      tags: [auth]
+      operationId: startGuestSession
+      summary: >-
+        Batch 2 (PROPOSED): start a TEMPORARY, ISOLATED guest demonstration session. No credential and NO ACCOUNT: the guest identity
+        (`guest-<unguessable id>`) exists only as a session, is never an employee, never listed, never promotable. The refresh token is an HttpOnly
+        cookie scoped like the ordinary one; the access token never outlives the session. 403 guestDisabled when the Admin switched guest mode off.
+        The server MUST rate-limit this public operation and cap the number of live guest sessions.
+      x-service: authService.loginAsGuest
+      x-status: open-question
+      x-decisions: []
+      x-permission: public
+      security: []
+      responses:
+        '200':
+          description: A guest session. `user.role` is `guest` and `user.session.expiresAt` says when it ends (absolute, not renewed).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SessionResponse' }
+        '403': { $ref: '#/components/responses/Forbidden' }
   /auth/refresh:
     post:
       tags: [auth]
@@ -622,6 +668,9 @@ paths:
       summary: >-
         Register one document when the user presses "Start processing" (decision 41). The server checks type, size,
         selected pages and free space, stores the ORIGINAL (whole file), registers Pending and only then queues it.
+        For a PDF the server READS the file: an unreadable, truncated, empty or encrypted PDF is `400 invalidInput`
+        (`fields.file = invalidPdf`), a selection beyond the real last page is `400 invalidInput` (`fields.selectedPages = outOfRange`,
+        `details.pageCount` = the real count), and the page count it records is the file's own, never the client's claim.
       x-service: documentWorkflowService.registerDocument
       x-status: confirmed-requirement
       x-decisions: [1, 35, 36, 37, 41, 48]
@@ -989,6 +1038,11 @@ paths:
         granted:false (not an error), so the UI can show who is editing. The lease is chosen by the SERVER (decision 47). Idempotent for
         the current holder (Decision 51: after signing in again the frontend takes the lock again; the lease is never extended while the
         user was signed out).
+        M2 (PROPOSED usage, no contract change): opening an editable (not approved) document for review calls this ONCE automatically; the
+        frontend sends one request at a time per document, ignores an answer that arrives for a session already left (and releases a grant
+        it did not use), treats a network or 5xx failure as "could not take the lock" (read-only with an explicit retry, never as "someone
+        else holds it") and never calls it for a document the user may not edit or that is approved. The server remains the only authority:
+        every save is checked against the lock, and only the holder can release it.
       x-service: editLockService.acquire
       x-status: open-question
       x-decisions: [47]
@@ -1146,7 +1200,7 @@ paths:
               type: object
               required: [format]
               properties:
-                format: { type: string, enum: [docx, xlsx, pdf, json] }
+                format: { type: string, enum: [docx, xlsx, pdf, json, sql] }
       responses:
         '200':
           description: >-
@@ -1157,10 +1211,367 @@ paths:
             application/vnd.openxmlformats-officedocument.spreadsheetml.sheet: { schema: { type: string, format: binary } }
             application/pdf: { schema: { type: string, format: binary } }
             application/json: { schema: { type: object, additionalProperties: true } }
+            application/sql: { schema: { type: string, description: 'Batch 2 (PROPOSED): PostgreSQL text, UTF-8, the portable export schema aidp_export v0.1 of docs/sql-export.md. Approved selected pages only; never executed by the application.' } }
         '400': { $ref: '#/components/responses/InvalidInput' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+
+  # ------------------------------------------------------------------ Decision 53: institutional capture devices (Admin only)
+  # PROPOSED (Q-A10 ... Q-A13, Q-B13). Every capture operation needs BOTH an approved institutional device (a server-issued device
+  # credential, proposed as the HttpOnly cookie `aidp_device`) AND a restricted capture session of an ACTIVE employee. Devices are
+  # authorized for the INSTITUTION (Decision 53 as amended): ANY active employee may sign in on ANY approved device; the optional
+  # assignment of a device to an employee is metadata only and never restricts authentication; document ownership is ALWAYS the
+  # employee of the capture session, never the device or its assignment. A capture access token is accepted ONLY by /capture-station/* operations; every other operation refuses it, and
+  # the desktop refresh never accepts the capture refresh cookie. The SERVER enforces all of it.
+  /capture-devices:
+    get:
+      tags: [capture-devices]
+      operationId: listCaptureDevices
+      summary: The institutional capture devices with their status and optional assigned employee (metadata). Never returns an enrollment code or a device credential.
+      x-service: captureDeviceService.listDevices
+      x-status: proposed
+      x-decisions: [53]
+      x-permission: Admin
+      responses:
+        '200':
+          description: The devices, newest first.
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/CaptureDevice' } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [capture-devices]
+      operationId: createCaptureDeviceEnrollment
+      summary: >-
+        Register an institutional device and issue its temporary, single-use enrollment code. The code is returned ONLY in this answer (the
+        server keeps a hash), expires after a short time chosen by the server and becomes invalid once used. assignedEmployeeId is OPTIONAL
+        metadata (an active employee who usually uses the phone) and never restricts who signs in. Recorded in the audit log.
+      x-service: captureDeviceService.createEnrollment
+      x-status: proposed
+      x-decisions: [53]
+      x-permission: Admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CaptureDeviceCreate' }
+      responses:
+        '201':
+          description: The pending device and its one-time enrollment code.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CaptureDeviceEnrollment' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /capture-devices/{deviceId}/revoke:
+    post:
+      tags: [capture-devices]
+      operationId: revokeCaptureDevice
+      summary: >-
+        Revoke a device AT ONCE - its unused code, its device credential, every capture access token and capture refresh token issued to it.
+        Idempotent (revoking a revoked device changes nothing). Recorded in the audit log.
+      x-service: captureDeviceService.revokeDevice
+      x-status: proposed
+      x-decisions: [53]
+      x-permission: Admin
+      parameters:
+        - $ref: '#/components/parameters/DeviceId'
+      responses:
+        '200':
+          description: The revoked device.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CaptureDevice' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /capture-devices/{deviceId}/replace:
+    post:
+      tags: [capture-devices]
+      operationId: replaceCaptureDevice
+      summary: >-
+        Replace a lost or damaged device - the old device is revoked at once (as revokeCaptureDevice) and a new pending device with a new
+        one-time code is issued for the SAME employee. Recorded in the audit log.
+      x-service: captureDeviceService.replaceDevice
+      x-status: proposed
+      x-decisions: [53]
+      x-permission: Admin
+      parameters:
+        - $ref: '#/components/parameters/DeviceId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CaptureDeviceReplace' }
+      responses:
+        '201':
+          description: The revoked device, the new pending device and its one-time enrollment code.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CaptureDeviceReplacement' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  # ------------------------------------------------------------------ Decision 53: the capture station (device + restricted session)
+  /capture-station/enroll:
+    post:
+      tags: [capture-station]
+      operationId: enrollCaptureDevice
+      summary: >-
+        One-time enrollment of the phone with the Admin's code. On success the server sets the device credential as an HttpOnly, Secure,
+        SameSite=Strict cookie (proposed name aidp_device, Path=/api/v1/capture-station) and deletes the code. Unknown, used, expired and
+        withdrawn codes get the same answer (enrollmentCodeInvalid); the server must limit attempts (Q-A10).
+      x-service: captureStationService.enrollDevice
+      x-status: proposed
+      x-decisions: [53]
+      x-permission: public (a valid one-time enrollment code)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CaptureEnrollRequest' }
+      responses:
+        '200':
+          description: The device is enrolled; the device cookie is set.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StationDeviceResponse' }
+        '400': { $ref: '#/components/responses/EnrollmentCodeInvalid' }
+  /capture-station/device:
+    get:
+      tags: [capture-station]
+      operationId: getCaptureDevice
+      summary: The status of the device this browser's device cookie names (active or revoked). Needs no session.
+      x-service: captureStationService.getDeviceStatus
+      x-status: proposed
+      x-decisions: [53]
+      x-permission: device cookie
+      security: []
+      responses:
+        '200':
+          description: The device.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StationDeviceResponse' }
+        '401': { $ref: '#/components/responses/DeviceNotEnrolled' }
+  /capture-station/login:
+    post:
+      tags: [capture-station]
+      operationId: captureLogin
+      summary: >-
+        Sign in on an ACTIVE device with the employee's existing AIDP account. ANY active employee account may sign in on ANY approved
+        device (no assignment check); a non-employee account (the Admin) is refused with 403 forbidden (PROPOSED). A new sign-in replaces
+        the capture session the browser held (account switching). Returns a CAPTURE-SCOPED access token (memory only in the
+        browser) and sets the capture refresh token as an HttpOnly cookie (proposed aidp_capture_refresh, Path=/api/v1/capture-station). It
+        never creates or extends a desktop session.
+      x-service: captureStationService.login
+      x-status: proposed
+      x-decisions: [16, 19, 53]
+      x-permission: device cookie + account credentials
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LoginRequest' }
+      responses:
+        '200':
+          description: The restricted capture session.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CaptureSessionResponse' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/InvalidCredentials' }
+        '403': { $ref: '#/components/responses/DeviceRefused' }
+  /capture-station/refresh:
+    post:
+      tags: [capture-station]
+      operationId: refreshCaptureSession
+      summary: Exchange the capture refresh cookie (with the device cookie) for a new capture access token; also restores the session after a reload. Refused once the device is revoked or the account deactivated.
+      x-service: captureStationService.restoreSession
+      x-status: proposed
+      x-decisions: [16, 53]
+      x-permission: device cookie + capture refresh cookie
+      security: []
+      responses:
+        '200':
+          description: A new capture access token.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CaptureSessionResponse' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/DeviceRefused' }
+  /capture-station/logout:
+    post:
+      tags: [capture-station]
+      operationId: captureLogout
+      summary: End the capture session (the capture refresh cookie alone is enough). The device stays enrolled.
+      x-service: captureStationService.logout
+      x-status: proposed
+      x-decisions: [53]
+      x-permission: capture refresh cookie (an access token is not required)
+      security: []
+      responses:
+        '204': { description: Signed out; the capture refresh cookie is cleared. }
+  /capture-station/config:
+    get:
+      tags: [capture-station]
+      operationId: getCaptureConfig
+      summary: The minimum configuration the station needs - the Admin's upload limits (same semantics as GET /settings/limits) and whether uploads are accepted now.
+      x-service: captureStationService.getConfig
+      x-status: proposed
+      x-decisions: [35, 36, 48, 53]
+      x-permission: device cookie + capture session
+      security:
+        - deviceCookie: []
+          captureBearer: []
+      responses:
+        '200':
+          description: The configuration.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CaptureConfig' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/DeviceRefused' }
+  /capture-station/policy:
+    get:
+      tags: [capture-station]
+      operationId: getCapturePolicy
+      summary: >-
+        Batch 1 (PROPOSAL, needs Backend confirmation). May this device capture now? Business rule - capture is prohibited while Internet access is available
+        and permitted for an authorized device on the institutional LAN without Internet access. A browser cannot tell the two apart, so the SERVER decides from
+        the institutional network configuration and the frontend only displays and obeys the answer. The same rule must be enforced by the server on every
+        capture operation (403 capturePolicyDenied).
+      x-service: captureStationService.getCapturePolicy
+      x-status: proposed
+      x-decisions: [52, 53]
+      x-permission: device cookie + capture session
+      security:
+        - deviceCookie: []
+          captureBearer: []
+      responses:
+        '200':
+          description: The decision. Only a fresh `permitted` allows capture; `unknown` is NOT a permission.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CapturePolicy' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/DeviceRefused' }
+        '503': { $ref: '#/components/responses/CapturePolicyUnknown' }
+  /capture-station/pages/validate:
+    post:
+      tags: [capture-station]
+      operationId: validateCapturePage
+      summary: >-
+        Batch 1 (PROPOSAL, needs Backend and AI confirmation). Is this captured page a document? The corrected page image is sent for this check ONLY and must
+        not be stored. Outcomes - document, nonDocument (the only one that rejects the image), uncertain (the employee decides). Unavailable, a timeout or a
+        malformed answer is a FAILURE (retry or recapture), never a nonDocument.
+      x-service: captureStationService.validatePage
+      x-status: proposed
+      x-decisions: [52, 53]
+      x-permission: device cookie + capture session; the capture policy must be permitted
+      security:
+        - deviceCookie: []
+          captureBearer: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: { $ref: '#/components/schemas/CapturePageCheckRequest' }
+      responses:
+        '200':
+          description: The classification (a simulated one is labelled evaluatedBy=simulation).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CapturePageValidation' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/DeviceRefused' }
+        '413': { $ref: '#/components/responses/FileTooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedFileType' }
+        '503': { $ref: '#/components/responses/AssistUnavailable' }
+  /capture-station/pages/assess-quality:
+    post:
+      tags: [capture-station]
+      operationId: assessCapturePageQuality
+      summary: >-
+        Batch 1 (PROPOSAL, needs Backend and AI confirmation). Is the captured page readable, and what is wrong with it? Outcomes - acceptable, lowQuality (a
+        technical capture problem listed in issues), difficultToRead (a VALID document that is hard to read: never rejected, it follows the approved manual
+        processing workflow). The page image is not stored. A failure is never a rejection.
+      x-service: captureStationService.assessPageQuality
+      x-status: proposed
+      x-decisions: [52, 53]
+      x-permission: device cookie + capture session; the capture policy must be permitted
+      security:
+        - deviceCookie: []
+          captureBearer: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: { $ref: '#/components/schemas/CapturePageCheckRequest' }
+      responses:
+        '200':
+          description: The assessment.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CapturePageQuality' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/DeviceRefused' }
+        '413': { $ref: '#/components/responses/FileTooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedFileType' }
+        '503': { $ref: '#/components/responses/AssistUnavailable' }
+  /capture-station/documents:
+    post:
+      tags: [capture-station]
+      operationId: submitCaptureDocument
+      summary: >-
+        Submit one captured document (the whole PDF and the selected pages, exactly as POST /documents). The OWNER is the employee of the
+        capture session (never a client field). The server validates type, size, pages and space again, stores ONE original and ONE record,
+        registers it Pending and queues it in the existing central FIFO queue (no separate pipeline, no new state). The Idempotency-Key
+        header makes retries safe - the same key with the same file and selection returns the first answer with duplicate=true and creates
+        nothing; the same key with a different file is 409 idempotencyConflict. The answer is the minimum acknowledgement (no document
+        content).
+      x-service: captureStationService.submitDocument
+      x-status: proposed
+      x-decisions: [1, 2, 22, 23, 35, 36, 37, 41, 48, 53]
+      x-permission: device cookie + capture session (any active employee; the owner is that employee)
+      security:
+        - deviceCookie: []
+          captureBearer: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: A random UUID created by the station for ONE prepared document and repeated on every retry of it (Q-B13).
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: { $ref: '#/components/schemas/RegisterDocumentRequest' }
+      responses:
+        '202':
+          description: Received and queued (or the earlier answer for the same key, with duplicate=true).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CaptureSubmissionResponse' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/DeviceRefused' }
+        '409': { $ref: '#/components/responses/IdempotencyConflict' }
+        '413': { $ref: '#/components/responses/FileTooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedFileType' }
+        '422': { $ref: '#/components/responses/TooManyPages' }
+        '503': { $ref: '#/components/responses/CapturePolicyUnknown' }
+        '507': { $ref: '#/components/responses/StorageFull' }
 
 components:
   securitySchemes:
@@ -1169,6 +1580,16 @@ components:
       scheme: bearer
       bearerFormat: JWT
       description: Short-lived access token, held in memory by the browser (D7). Never persisted by the frontend.
+    deviceCookie:
+      type: apiKey
+      in: cookie
+      name: aidp_device
+      description: Decision 53 (PROPOSED). The server-issued institutional device credential - HttpOnly, Secure, SameSite=Strict, Path=/api/v1/capture-station. Not hardware-backed.
+    captureBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Decision 53 (PROPOSED). A CAPTURE-SCOPED access token (scope capture, bound to one device and one employee). Accepted only by /capture-station/* operations.
 
   parameters:
     DocumentId: { name: documentId, in: path, required: true, schema: { type: string } }
@@ -1180,9 +1601,10 @@ components:
       name: section
       in: path
       required: true
-      schema: { type: string, enum: [uploads, recycleBin, audit, backups, storage] }
+      schema: { type: string, enum: [uploads, recycleBin, audit, backups, storage, guest] }
     Page: { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
     PageSize: { name: pageSize, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+    DeviceId: { name: deviceId, in: path, required: true, schema: { type: string } }
 
   responses:
     InvalidInput:
@@ -1229,6 +1651,24 @@ components:
       content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } }
     StorageFull:
       description: 507 storageFull or insufficientStorage (decision 35).
+      content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } }
+    DeviceNotEnrolled:
+      description: 401 deviceNotEnrolled - no valid device cookie (Decision 53).
+      content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } }
+    DeviceRefused:
+      description: 403 deviceRevoked (the device was revoked or replaced), accountDisabled, forbidden (not an employee account) (Decision 53), or capturePolicyDenied (Batch 1, PROPOSED - capture is prohibited while Internet access is available).
+      content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } }
+    CapturePolicyUnknown:
+      description: 503 capturePolicyUnknown (Batch 1, PROPOSED) - the server could not determine the capture policy. NOT an authorization.
+      content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } }
+    AssistUnavailable:
+      description: 503 assistUnavailable (Batch 1, PROPOSED) - the local validation / quality service cannot answer now. The frontend offers retry or recapture and never treats it as a rejection.
+      content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } }
+    EnrollmentCodeInvalid:
+      description: 400 enrollmentCodeInvalid - unknown, used, expired or withdrawn (deliberately not told apart; Decision 53).
+      content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } }
+    IdempotencyConflict:
+      description: 409 idempotencyConflict - the Idempotency-Key was already used for a different file or page selection (Decision 53, Q-B13).
       content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } }
 
   schemas:
@@ -1277,7 +1717,171 @@ components:
         - lockLost
         - noSuchVersion
         - revisionConflict
+        - deviceNotEnrolled
+        - deviceRevoked
+        - enrollmentCodeInvalid
+        - idempotencyConflict
+        - capturePolicyDenied
+        - capturePolicyUnknown
+        - assistUnavailable
         - unknown
+        - guestDisabled
+        - guestLimitReached
+
+    # ---- Decision 53: institutional capture devices and the capture station (PROPOSED)
+    CaptureDeviceStatus:
+      type: string
+      enum: [pending, active, revoked, enrollmentExpired]
+      description: Derived by the server. pending = the one-time code was issued and not used yet; enrollmentExpired = it expired unused.
+    CaptureDevice:
+      type: object
+      required: [id, label, status, createdAt]
+      properties:
+        id: { type: string }
+        label: { type: string, maxLength: 60, description: The administrative name of the device. }
+        assignedEmployeeId: { type: string, nullable: true, description: OPTIONAL metadata only - never restricts who signs in. }
+        assignedEmployeeName: { type: string, nullable: true }
+        status: { $ref: '#/components/schemas/CaptureDeviceStatus' }
+        createdAt: { type: string, format: date-time }
+        enrollmentExpiresAt: { type: string, format: date-time, nullable: true, description: Only while pending or expired. }
+        enrolledAt: { type: string, format: date-time, nullable: true }
+        revokedAt: { type: string, format: date-time, nullable: true }
+        lastUsedAt: { type: string, format: date-time, nullable: true }
+        replacesDeviceId: { type: string, nullable: true }
+    CaptureDeviceCreate:
+      type: object
+      required: [label]
+      properties:
+        assignedEmployeeId: { type: string, nullable: true, description: OPTIONAL metadata (an active employee). }
+        label: { type: string, minLength: 1, maxLength: 60 }
+    CaptureDeviceReplace:
+      type: object
+      properties:
+        label: { type: string, minLength: 1, maxLength: 60, description: The new device's label; the old one is kept when omitted. }
+    EnrollmentCode:
+      type: object
+      required: [code, expiresAt]
+      description: A temporary, single-use credential, returned ONLY when it is created. The server stores a hash.
+      properties:
+        code: { type: string, description: 'PROPOSED format - 12 characters of ABCDEFGHJKMNPQRSTUVWXYZ23456789.' }
+        expiresAt: { type: string, format: date-time }
+    CaptureDeviceEnrollment:
+      type: object
+      required: [device, enrollment]
+      properties:
+        device: { $ref: '#/components/schemas/CaptureDevice' }
+        enrollment: { $ref: '#/components/schemas/EnrollmentCode' }
+    CaptureDeviceReplacement:
+      type: object
+      required: [revokedDevice, device, enrollment]
+      properties:
+        revokedDevice: { $ref: '#/components/schemas/CaptureDevice' }
+        device: { $ref: '#/components/schemas/CaptureDevice' }
+        enrollment: { $ref: '#/components/schemas/EnrollmentCode' }
+    CaptureEnrollRequest:
+      type: object
+      required: [enrollmentCode]
+      properties:
+        enrollmentCode: { type: string, description: 'Normalised by the client (upper case, no separators).' }
+    StationDevice:
+      type: object
+      required: [id, label, status]
+      properties:
+        id: { type: string }
+        label: { type: string }
+        status: { type: string, enum: [active, revoked] }
+    StationDeviceResponse:
+      type: object
+      required: [device]
+      properties:
+        device: { $ref: '#/components/schemas/StationDevice' }
+    CaptureUser:
+      type: object
+      required: [id, displayName]
+      description: No role - a capture session has one fixed, restricted permission set.
+      properties:
+        id: { type: string, description: The same stable account id as in User. }
+        displayName: { type: string }
+    CaptureSessionResponse:
+      type: object
+      required: [accessToken, expiresIn, user, device]
+      properties:
+        accessToken: { type: string, description: CAPTURE-SCOPED; refused by every operation outside /capture-station/. }
+        expiresIn: { type: integer }
+        user: { $ref: '#/components/schemas/CaptureUser' }
+        device: { $ref: '#/components/schemas/StationDevice' }
+    CaptureConfig:
+      type: object
+      required: [maxFileSizeMb, maxSelectedPages, uploadsAvailable]
+      properties:
+        maxFileSizeMb: { type: integer, minimum: 1 }
+        maxSelectedPages: { type: integer, minimum: 1 }
+        uploadsAvailable: { type: boolean }
+        reason: { type: string, nullable: true, description: storageFull when uploads are refused now. }
+    CapturePolicy:
+      type: object
+      required: [status, evaluatedBy]
+      description: Batch 1 (PROPOSAL). The server's decision. A missing, unknown or malformed value is treated by the frontend as `unknown` (blocked).
+      properties:
+        status: { type: string, enum: [permitted, internetAvailable, unknown, deviceRevoked] }
+        evaluatedBy: { type: string, enum: [server, simulation], description: 'server = the institutional server''s own decision; simulation = the contract server or development mock (never real enforcement).' }
+        validForSeconds: { type: integer, minimum: 1, description: 'How long a permitted answer may be relied on without asking again. The frontend clamps it to 5-120 s (default 30).' }
+    CapturePageCheckRequest:
+      type: object
+      required: [image, pageNumber]
+      properties:
+        image: { type: string, format: binary, description: 'The corrected page (JPEG, normally up to 2600 px on the long side). Used for the check only; must not be stored or logged.' }
+        pageNumber: { type: integer, minimum: 1, description: 'Informational (the page position in the capture session).' }
+    CapturePageValidation:
+      type: object
+      required: [outcome, evaluatedBy]
+      properties:
+        outcome: { type: string, enum: [document, nonDocument, uncertain] }
+        confidence: { type: number, minimum: 0, maximum: 1, description: Optional. }
+        evaluatedBy: { type: string, enum: [ai, simulation] }
+        modelVersion: { type: string, maxLength: 80 }
+    CapturePageQuality:
+      type: object
+      required: [outcome, evaluatedBy]
+      properties:
+        outcome: { type: string, enum: [acceptable, lowQuality, difficultToRead] }
+        issues:
+          type: array
+          description: Technical problems found (unknown names are ignored by the frontend).
+          items: { type: string, enum: [blur, poorLighting, glare, wrongOrientation, incompleteCapture, lowResolution] }
+        evaluatedBy: { type: string, enum: [ai, simulation] }
+        modelVersion: { type: string, maxLength: 80 }
+    CaptureAssessmentSummary:
+      type: object
+      required: [pageCount, pages]
+      description: 'Batch 1 (PROPOSAL). ADVISORY summary of the page checks, sent as the optional multipart field `captureAssessment` (JSON) of POST /capture-station/documents. A hint for the queue and the reviewer: it is not a state, it is not trusted for authorization or validation, and the document is registered exactly like any other.'
+      properties:
+        pageCount: { type: integer, minimum: 0 }
+        manualProcessingAdvised: { type: boolean, description: 'True when at least one page was assessed difficultToRead OR was added unchecked (human review advised).' }
+        uncheckedPageCount: { type: integer, minimum: 0, description: 'Pages the employee knowingly added although validation could not complete (approved fallback). They are NOT validated: human review is required. Never more than pageCount.' }
+        evaluatedBy: { type: string, nullable: true, enum: [ai, simulation, mixed] }
+        pages:
+          type: array
+          items:
+            type: object
+            required: [page, issues]
+            properties:
+              page: { type: integer, minimum: 1 }
+              validation: { type: string, nullable: true, enum: [document, nonDocument, uncertain, unchecked], description: '`unchecked` is concluded by the client (approved fallback); the AI service never answers it. It must never be read as validated.' }
+              confirmedByEmployee: { type: boolean }
+              confirmedUnchecked: { type: boolean, description: 'True when the employee explicitly confirmed the warning and kept an unchecked page.' }
+              quality: { type: string, nullable: true, enum: [acceptable, lowQuality, difficultToRead, unavailable] }
+              issues: { type: array, items: { type: string } }
+    CaptureSubmissionResponse:
+      type: object
+      required: [submissionId, documentId, duplicate]
+      description: The minimum acknowledgement. No document content and no link to it is returned to the station.
+      properties:
+        submissionId: { type: string, format: uuid }
+        documentId: { type: string }
+        queuePosition: { type: integer, nullable: true }
+        receivedAt: { type: string, format: date-time }
+        duplicate: { type: boolean, description: true when this key was already received (nothing new was created). }
 
     # ---- authentication and accounts
     LoginRequest:
@@ -1295,8 +1899,10 @@ components:
         user: { $ref: '#/components/schemas/User' }
     Role:
       type: string
-      enum: [employee, admin]
-      description: Exactly two roles (decision 39; one institution, one Admin, decision 20). The frontend maps `admin` to its internal `orgAdmin`.
+      enum: [employee, admin, guest]
+      description: >-
+        Two institutional roles (decision 39; one institution, one Admin, decision 20) and, from Batch 2 (PROPOSED), the temporary `guest` of a demonstration
+        session (never an account, see /auth/guest). The frontend maps `admin` to its internal `orgAdmin`.
     User:
       type: object
       required: [id, displayName, role]
@@ -1304,6 +1910,11 @@ components:
         id: { type: string }
         displayName: { type: string }
         role: { $ref: '#/components/schemas/Role' }
+        session:
+          type: object
+          description: 'Only for role guest (Batch 2, PROPOSED).'
+          properties:
+            expiresAt: { type: string, format: date-time }
     Employee:
       type: object
       required: [id, displayName, identifier, status, createdAt, updatedAt]
@@ -1376,6 +1987,15 @@ components:
           properties:
             warningPercent: { type: integer, minimum: 1, maximum: 99 }
             criticalPercent: { type: integer, minimum: 1, maximum: 99 }
+        guest:
+          type: object
+          description: >-
+            Batch 2 (PROPOSED). Optional: a server that does not know it is read as guest mode OFF. Switching `enabled` off ends every guest
+            session at once and deletes its data. The proposed production default is `enabled: false`.
+          properties:
+            enabled: { type: boolean }
+            sessionMinutes: { type: integer, minimum: 5, maximum: 480, description: Absolute session length; not renewed. }
+            maxDocuments: { type: integer, minimum: 1, maximum: 20, description: 'Documents per guest session; an upload beyond it is refused with 409 guestLimitReached.' }
     SettingsImpact:
       type: object
       properties:
@@ -1512,6 +2132,9 @@ components:
           type: string
           description: 'JSON array of 1-based page numbers, sorted and unique, for example "[1,3,4]". Images are always "[1]".'
         totalPages: { type: integer, minimum: 1, description: 'Informational; the server recounts.' }
+        captureAssessment:
+          type: string
+          description: 'Batch 1 (PROPOSAL, capture station only). JSON text of CaptureAssessmentSummary: advisory page-check hints. Optional; the server ignores it for validation and authorization.'
     RegisterDocumentResponse:
       type: object
       required: [documentId, queuePosition, revision]
@@ -1711,8 +2334,11 @@ components:
           type: object
           additionalProperties: true
           description: >-
-            heading {text, level 1-6}; paragraph {text}; table {rows:[{id, cells:[{id, text}]}]}; field {key, value};
-            unclassified {text, raw}.
+            heading {text, level 1-6}; paragraph {text}; table {rows:[{id, cells:[{id, text, format?}]}]}; field {key, value};
+            unclassified {text, raw}. Every kind may also carry the OPTIONAL `format` (M1, PROPOSED, see TextFormat): presentation of the
+            text only. A backend that does not know it must store and return it unchanged; a document without it is exactly as before.
+          properties:
+            format: { $ref: '#/components/schemas/TextFormat' }
         source:
           type: object
           required: [kind]
@@ -1726,6 +2352,32 @@ components:
             OPTIONAL normalised coordinates (decision 50): relative (0..1) to the UNROTATED page. The review works without them.
           allOf: [{ $ref: '#/components/schemas/Location' }]
         metadata: { type: object, additionalProperties: true }
+    TextFormat:
+      type: object
+      additionalProperties: false
+      description: >-
+        M1 (PROPOSED, optional, backward-compatible): how the text of ONE element (or table cell) is presented in the review editor. It never
+        changes the extracted text (words, spaces, digits, diacritics are untouched) and is never created by the AI: it is set by the reviewer.
+        Omitted when nothing is formatted (an empty object is never stored). Mark ranges are UTF-16 offsets into the plain text of the same
+        element; a line break inside the text is the single line-feed character (one offset). Ranges outside the text, unknown mark types or unknown keys
+        are refused with 422 validationError. When the text is edited by a client that does not know `format`, marks beyond the new end are
+        clamped by the client; a backend must not recompute them. Exports: the JSON export carries `format` inside `content`; the SQL export keeps it inside the
+        JSONB `elements.content` and writes the plain text to its text columns; PDF, DOCX and XLSX are produced by the backend, which may
+        honour the marks, alignment and size or ignore them (the text is never changed by them).
+      properties:
+        align: { type: string, enum: [start, center, end, justify], description: 'Logical alignment (start = the reading direction side: right in Arabic). Absent = start.' }
+        size: { type: integer, minimum: 6, maximum: 96, description: 'Font size in points. Absent = the document default. Not used inside table cells.' }
+        marks: { type: array, description: 'paragraph / heading / unclassified / table cell text.', items: { $ref: '#/components/schemas/TextMark' } }
+        keyMarks: { type: array, description: 'field only: marks over `key`.', items: { $ref: '#/components/schemas/TextMark' } }
+        valueMarks: { type: array, description: 'field only: marks over `value`.', items: { $ref: '#/components/schemas/TextMark' } }
+    TextMark:
+      type: object
+      additionalProperties: false
+      required: [type, start, end]
+      properties:
+        type: { type: string, enum: [bold, italic, underline] }
+        start: { type: integer, minimum: 0 }
+        end: { type: integer, minimum: 1, description: Exclusive; greater than start and not past the end of the text. }
     Location:
       type: object
       required: [x, y, width, height]

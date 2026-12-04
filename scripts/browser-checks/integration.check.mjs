@@ -31,7 +31,7 @@ await runChecks('Integration: upload, queue, review, archive', async ({ browser,
   await page.setFiles('input[type=file]', [image])
   await startProcessing(page)
   await openUploadedReview(page, 'integration-200x100.png')
-  await page.waitFor(`document.querySelectorAll('.element-card').length >= 1`, { timeout: 15000 })
+  await page.waitFor(`document.querySelectorAll('.doc-prose > [data-id]').length >= 1`, { timeout: 15000 })
   const uploadedPath = await page.eval(`location.pathname`)
   check('the uploaded document opens in the review page', uploadedPath.includes('/corrections/review/'))
   check('a document that is not approved links back to the correction queue', (await page.eval(`document.querySelector('.review-page > p a')?.getAttribute('href')`)) === '/corrections')
@@ -54,7 +54,7 @@ await runChecks('Integration: upload, queue, review, archive', async ({ browser,
   // An approved document opens read-only, and "back" returns to the archive.
   await page.eval(`[...document.querySelectorAll('.queue-item')].find((li) => li.textContent.includes('معتمد')).querySelector('a.button--primary').click()`)
   await page.waitFor(`location.pathname.includes('/corrections/review/')`)
-  await page.waitFor(`document.querySelectorAll('.element-card').length >= 1`, { timeout: 15000 })
+  await page.waitFor(`document.querySelectorAll('.doc-prose > [data-id]').length >= 1`, { timeout: 15000 })
   check('an approved document opens read-only (no review button, editor locked)', await page.eval(`!document.querySelector('.review-bar .button--primary') || document.querySelector('.review-bar .button--primary').disabled`))
   check('an approved document links back to the archive', (await page.eval(`document.querySelector('.review-page > p a')?.getAttribute('href')`)) === '/archive')
   await page.click('.review-page > p a')

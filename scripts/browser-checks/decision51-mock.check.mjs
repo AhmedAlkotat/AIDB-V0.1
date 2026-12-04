@@ -9,7 +9,7 @@
 // the BroadcastChannel signal.
 
 import { sleep } from './cdp.mjs'
-import { BASE_URL, REVIEW_URL, runChecks } from './harness.mjs'
+import { BASE_URL, REVIEW_URL, runChecks, typeInFirstBlock } from './harness.mjs'
 
 const SECRET = 'نص-تجريبي-لم-يُحفظ-٩٤٢'
 
@@ -23,11 +23,11 @@ async function typeInto(page, selector, text) {
 async function openReviewWithUnsavedEdit(browser) {
   const page = await browser.newPage({ width: 1280, height: 900 })
   await page.goto(REVIEW_URL)
-  await page.waitFor(`document.querySelectorAll('.element-card .editor-input').length >= 1`, { timeout: 20000 })
+  await page.waitFor(`document.querySelectorAll('.doc-prose > [data-id]').length >= 1`, { timeout: 20000 })
   await sleep(500)
   // The simulated storage fails every save, so the edit stays unsaved (a real server that cannot be reached would do the same).
   await page.eval(`document.querySelector('.mock-tools input[type=checkbox]').click()`)
-  await typeInto(page, '.element-card .editor-input', SECRET)
+  await typeInFirstBlock(page, SECRET)
   await page.eval(`document.activeElement.blur()`)
   await sleep(1200)
   return page
@@ -36,12 +36,12 @@ async function openReviewWithUnsavedEdit(browser) {
 await runChecks('Decision 51 and cross-tab logout (Mock mode)', async ({ browser, check }) => {
   // ============================================================================ Decision 51
   const page = await openReviewWithUnsavedEdit(browser)
-  check('the edit is on screen and not saved (the simulated save failed)', (await page.eval(`[...document.querySelectorAll('textarea, input.editor-input')].some((el) => el.value === ${JSON.stringify(SECRET)})`)) && (await page.eval(`!document.querySelector('.save-status--saved')`)))
+  check('the edit is on screen and not saved (the simulated save failed)', (await page.eval(`[...document.querySelectorAll('.doc-prose')].some((el) => el.innerText.includes(${JSON.stringify(SECRET)}))`)) && (await page.eval(`!document.querySelector('.save-status--saved')`)))
 
   await page.eval(`document.querySelector('[data-dev="expire-session"]').click()`)
   await page.waitFor(`document.querySelector('[data-auth-gate="reauth"]')`, { timeout: 10000 })
   check('expired authentication with unsaved work: the Arabic re-authentication screen covers the application at once', await page.eval(`Boolean(document.querySelector('[role="alertdialog"].reauth-gate')) && document.body.innerText.includes('أُخفي محتوى المستند')`))
-  check('the document content is hidden: no editor in the DOM, the typed text is nowhere in the page, the interface is hidden and inert', await page.eval(`!document.querySelector('.review-page') && !document.querySelector('textarea') && !document.documentElement.innerHTML.includes(${JSON.stringify(SECRET)}) && (() => { const shell = document.querySelector('.app-shell'); return shell.hidden && shell.inert && getComputedStyle(shell).display === 'none' })()`))
+  check('the document content is hidden: no editor in the DOM, the typed text is nowhere in the page, the interface is hidden and inert', await page.eval(`!document.querySelector('.review-page') && !document.querySelector('.doc-prose') && !document.documentElement.innerHTML.includes(${JSON.stringify(SECRET)}) && (() => { const shell = document.querySelector('.app-shell'); return shell.hidden && shell.inert && getComputedStyle(shell).display === 'none' })()`))
   // L-5: the sign-in screen is usable from the keyboard.
   check('L-5: focus moved INTO the sign-in screen (the account field) when it appeared', await page.eval(`document.activeElement?.name === 'identifier' && Boolean(document.activeElement.closest('.reauth-gate'))`))
   const visited = new Set()
@@ -65,7 +65,7 @@ await runChecks('Decision 51 and cross-tab logout (Mock mode)', async ({ browser
   await typeInto(page, '.reauth-gate input[name=password]', 'admin-dev')
   await page.click('.reauth-gate button[type=submit]')
   await page.waitFor(`document.body.innerText.includes('هذه ليست بيانات المستخدم الذي بدأ هذا العمل')`, { timeout: 10000 }).catch(() => {})
-  check('ANOTHER user (the mock Admin) is refused: the gate stays, no content is shown', await page.eval(`document.body.innerText.includes('هذه ليست بيانات المستخدم الذي بدأ هذا العمل') && Boolean(document.querySelector('[data-auth-gate]')) && !document.querySelector('textarea')`))
+  check('ANOTHER user (the mock Admin) is refused: the gate stays, no content is shown', await page.eval(`document.body.innerText.includes('هذه ليست بيانات المستخدم الذي بدأ هذا العمل') && Boolean(document.querySelector('[data-auth-gate]')) && !document.querySelector('.doc-prose')`))
 
   await typeInto(page, '.reauth-gate input[name=identifier]', 'employee')
   await typeInto(page, '.reauth-gate input[name=password]', 'wrong-password')
@@ -78,7 +78,7 @@ await runChecks('Decision 51 and cross-tab logout (Mock mode)', async ({ browser
   await page.click('.reauth-gate button[type=submit]')
   await page.waitFor(`!document.querySelector('[data-auth-gate]') && document.querySelector('.review-page')`, { timeout: 15000 }).catch(() => {})
   check('L-5: when the gate closes focus returns to the page content (not left on a hidden element)', await page.eval(`document.activeElement?.id === 'main-content'`))
-  check('the SAME user signs in again: the review page is back and the edit is exactly as typed', await page.eval(`!document.querySelector('[data-auth-gate]') && [...document.querySelectorAll('textarea, input.editor-input')].some((el) => el.value === ${JSON.stringify(SECRET)})`))
+  check('the SAME user signs in again: the review page is back and the edit is exactly as typed', await page.eval(`!document.querySelector('[data-auth-gate]') && [...document.querySelectorAll('.doc-prose')].some((el) => el.innerText.includes(${JSON.stringify(SECRET)}))`))
   // The simulated storage still fails saves: the edit is still unsaved and still there. Fixing the storage lets the retry store it.
   await page.eval(`(() => { const box = document.querySelector('.mock-tools input[type=checkbox]'); if (box.checked) box.click() })()`)
   await page.click('.save-status__draft')
@@ -88,7 +88,7 @@ await runChecks('Decision 51 and cross-tab logout (Mock mode)', async ({ browser
   // Expiry WITHOUT unsaved work is unchanged: the session simply ends.
   const clean = await browser.newPage({ width: 1280, height: 900 })
   await clean.goto(REVIEW_URL)
-  await clean.waitFor(`document.querySelectorAll('.element-card').length >= 1`, { timeout: 20000 })
+  await clean.waitFor(`document.querySelectorAll('.doc-prose > [data-id]').length >= 1`, { timeout: 20000 })
   await sleep(1500)
   await clean.eval(`document.querySelector('[data-dev="expire-session"]').click()`)
   await clean.waitFor(`location.pathname === '/login'`, { timeout: 10000 }).catch(() => {})
@@ -115,17 +115,17 @@ await runChecks('Decision 51 and cross-tab logout (Mock mode)', async ({ browser
   await c.click('a.sidebar__logout')
   await c.waitFor(`location.pathname === '/login'`, { timeout: 15000 })
   await d.waitFor(`document.querySelector('[data-auth-gate]')`, { timeout: 10000 }).catch(() => {})
-  check('logout in another tab while this tab has unsaved edits: the gate appears, the content is hidden and NOT discarded', await d.eval(`Boolean(document.querySelector('[data-auth-gate]')) && !document.querySelector('textarea') && !document.documentElement.innerHTML.includes(${JSON.stringify(SECRET)})`))
+  check('logout in another tab while this tab has unsaved edits: the gate appears, the content is hidden and NOT discarded', await d.eval(`Boolean(document.querySelector('[data-auth-gate]')) && !document.querySelector('.doc-prose') && !document.documentElement.innerHTML.includes(${JSON.stringify(SECRET)})`))
   await typeInto(d, '.reauth-gate input[name=identifier]', 'employee')
   await typeInto(d, '.reauth-gate input[name=password]', 'employee-dev')
   await d.click('.reauth-gate button[type=submit]')
   await d.waitFor(`!document.querySelector('[data-auth-gate]') && document.querySelector('.review-page')`, { timeout: 15000 }).catch(() => {})
-  check('the same user recovers the edit in that tab', await d.eval(`[...document.querySelectorAll('textarea, input.editor-input')].some((el) => el.value === ${JSON.stringify(SECRET)})`))
+  check('the same user recovers the edit in that tab', await d.eval(`[...document.querySelectorAll('.doc-prose')].some((el) => el.innerText.includes(${JSON.stringify(SECRET)}))`))
   // ============================================================================ SAVED edits, expiry and who signs in next (UAT finding)
   // The edit below is AUTOSAVED (nothing is unsaved when the session expires), so Decision 51 has nothing to preserve: the saved data must simply still be
   // there for the SAME user, must never reach a DIFFERENT user, and must be wiped by an explicit sign-out and by a logout in another tab.
   const SAVED = 'نص-محفوظ-تلقائيًا-٧١٣'
-  const INPUT = '.element-card .editor-input'
+  const INPUT = '.doc-prose > [data-id]:nth-child(1)'
   async function signInForm(tab, identifier, password) {
     await tab.waitFor(`document.querySelector('#login-identifier')`, { timeout: 15000 })
     await typeInto(tab, '#login-identifier', identifier)
@@ -137,14 +137,14 @@ await runChecks('Decision 51 and cross-tab logout (Mock mode)', async ({ browser
     await tab.goto(REVIEW_URL)
     await tab.waitFor(`document.querySelectorAll('${INPUT}').length >= 1`, { timeout: 20000 })
     await sleep(500)
-    await typeInto(tab, INPUT, SAVED)
+    await typeInFirstBlock(tab, SAVED)
     await tab.eval(`document.activeElement.blur()`)
     await tab.waitFor(`!document.querySelector('.save-status--saved')`, { timeout: 5000 }).catch(() => {}) // the edit makes it "unsaved" first
     await tab.waitFor(`document.querySelector('.save-status--saved')`, { timeout: 15000 }) // ... and the AUTOSAVE (no button) saves it
     return tab
   }
-  const firstValue = (tab) => tab.eval(`document.querySelector('${INPUT}')?.value ?? null`)
-  const anywhere = (tab) => tab.eval(`document.documentElement.innerHTML.includes(${JSON.stringify(SAVED)}) || [...document.querySelectorAll('textarea, input')].some((el) => el.value === ${JSON.stringify(SAVED)})`)
+  const firstValue = (tab) => tab.eval(`(document.querySelector('${INPUT}')?.innerText ?? '').trim() || null`)
+  const anywhere = (tab) => tab.eval(`document.documentElement.innerHTML.includes(${JSON.stringify(SAVED)}) || [...document.querySelectorAll('textarea, input, .doc-prose')].some((el) => (el.value ?? el.innerText) === ${JSON.stringify(SAVED)})`)
   // In-app navigation (a reload would empty the in-memory documents, which is stated on the screens): sidebar -> queue -> the demo document. After a
   // sign-in the app may already be ON the review page (it returns to where the user was): then it only waits for the (mock) extraction to show the editor
   // - leaving at once would be held by the unsaved-work guard, correctly.

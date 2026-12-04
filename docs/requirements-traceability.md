@@ -1,8 +1,11 @@
-# AIDP — requirements traceability (all 51 approved decisions)
+# AIDP — requirements traceability (all 53 approved decisions)
 
 Written for: the Final Frontend Closure audit, the Backend developer and the AI developer. Decisions 1–50 come from `AIDP_50_Decisions.pdf` (the unified decisions document;
-decision 10 is replaced by 12); **Decision 51** (expired authentication with unsaved work) was approved by the project owner for the integration-readiness batch.
-The rows are checked by `tests/traceability.test.js`: every file named below must exist.
+decision 10 is replaced by 12); **Decision 51** (expired authentication with unsaved work) was approved by the project owner for the integration-readiness batch;
+**Decision 52** (multi-page document capture with the device camera) and **Decision 53** (institutional mobile capture stations) were approved by the project owner for
+Task 4. The proposed **Decision 54** (assigning or redistributing documents between employees) is **not approved** and is not implemented or traced here.
+The rows are checked by `tests/traceability.test.js`: exactly 53 numbered entries in order, a summary that adds up to 53, and every file named below must exist.
+(Decision 52 was first recorded in an addendum while the test still expected 51 rows; the Decision 53 batch moved it into the numbered matrix and updated the test.)
 
 **Updated by the final remediation** (`docs/final-frontend-remediation.md`): decisions 13, 49 and 51 were reclassified (they depended on Backend questions, so they were not "Implemented and verified"); the frontend-completion claims that the audit found wrong (H-1: production screens that called real operations simulations; M-1: a network blip recorded as a failed page; M-2: saves that could overwrite server-owned data) are corrected, with a "Remediation" line on every affected decision; and every decision now states three separate **verification levels**.
 
@@ -22,15 +25,15 @@ is responsible for; the status says what is true of the whole decision today.
 
 | Status | Decisions |
 |---|---|
-| Implemented and verified | 4 — 4, 5, 20, 21 |
+| Implemented and verified | 5 — 4, 5, 20, 21, 52 |
 | Implemented against proposed contracts, awaiting real integration | 25 — 1, 2, 3, 6, 7, 9, 12, 13, 14, 15, 17, 18, 19, 27, 31, 32, 36, 37, 39, 41, 42, 43, 48, 49, 51 |
-| Blocked by Backend | 17 — 8, 16, 22, 23, 24, 25, 26, 28, 29, 30, 33, 34, 35, 44, 45, 46, 47 |
+| Blocked by Backend | 18 — 8, 16, 22, 23, 24, 25, 26, 28, 29, 30, 33, 34, 35, 44, 45, 46, 47, 53 |
 | Blocked by AI | 1 — 50 |
 | Requires joint contract agreement | 3 — 11, 38, 40 |
 | Not implemented | 0 |
 | Superseded (not applied on its own) | 1 — 10 |
 
-**Verification levels (three different things, never mixed).** "Implemented" means the frontend does what the decision asks of it. "Verified against the proposed contract" means it was exercised against the PROPOSED contract through the development contract server or scripted responses, which is a test tool and **not** the Backend. "Real integration" means a real Backend/AI answered: **no decision has been verified at that level** (none exists for the frontend team). Across the 51 rows: 23 verified through the contract server, 10 with scripted responses only, 17 frontend-only with no server to talk to, 1 superseded; **0** verified against a real Backend or AI.
+**Verification levels (three different things, never mixed).** "Implemented" means the frontend does what the decision asks of it. "Verified against the proposed contract" means it was exercised against the PROPOSED contract through the development contract server or scripted responses, which is a test tool and **not** the Backend. "Real integration" means a real Backend/AI answered: **no decision has been verified at that level** (none exists for the frontend team). Across the 53 rows: 24 verified through the contract server (Decision 53 added), 10 with scripted responses only, 18 frontend-only with no server to talk to (Decision 52 added; it was also accepted by the project owner on a physical laptop camera), 1 superseded; **0** verified against a real Backend or AI.
 
 **Independently actionable frontend gaps: none.** Where a decision is delivered by the Backend (queue, backups, restore, retention, export generation, lock, revocation) the frontend part
 is finished and its real behaviour is only provable against the real service (see the Backend handover §19–§20). Ambiguities that were documented instead of decided are listed at the end.
@@ -71,12 +74,12 @@ is finished and its real behaviour is only provable against the real service (se
 * **Frontend part complete:** yes
 * **Dependency / gap:** Server-side notification events (Q-B5)
 
-### 4. Review: original beside results, Texts / Tables / Fields / JSON tabs
+### 4. Review: original beside results, unified editor + JSON tabs (Batch 2; before it: Texts / Tables / Fields / JSON)
 
 * **Status:** Implemented and verified
 * **Verification levels:** frontend behaviour: implemented · proposed contract: no server interaction to verify (frontend-only behaviour, tested without a server) · real Backend/AI: **not verified** (none exists for the frontend team)
-* **Frontend implementation:** `src/pages/DocumentReviewPage.jsx`, `src/components/review/ResultTabs.jsx`, `src/components/review/OriginalViewer.jsx`, `src/components/review/JsonPreview.jsx`
-* **Test coverage:** `tests/documentUi.test.js`, `tests/review.test.js`, `scripts/browser-checks/review.check.mjs`, `scripts/browser-checks/uat.check.mjs`
+* **Frontend implementation:** `src/pages/DocumentReviewPage.jsx`, `src/components/review/ResultTabs.jsx`, `src/components/review/editor/DocumentEditor.jsx`, `src/components/review/editor/DocumentToolbar.jsx`, `src/editor/schema.js`, `src/editor/convert.js`, `src/components/review/OriginalViewer.jsx`, `src/components/review/JsonPreview.jsx`, `docs/unified-editor.md` (the card editor of the first Batch 2 version, `editor/BlockToolbar.jsx` and `StructuredEditor.jsx`, is no longer rendered; M1 replaced it by one continuous document surface)
+* **Test coverage:** `tests/documentUi.test.js`, `tests/unifiedEditor.test.js`, `tests/documentEditor.test.js`, `tests/review.test.js`, `scripts/browser-checks/review.check.mjs`, `scripts/browser-checks/uat.check.mjs`, `scripts/browser-checks/document-editor.check.mjs`
 * **Backend responsibility:** —
 * **AI responsibility:** —
 * **Frontend part complete:** yes
@@ -86,7 +89,7 @@ is finished and its real behaviour is only provable against the real service (se
 
 * **Status:** Implemented and verified
 * **Verification levels:** frontend behaviour: implemented · proposed contract: no server interaction to verify (frontend-only behaviour, tested without a server) · real Backend/AI: **not verified** (none exists for the frontend team)
-* **Frontend implementation:** `src/components/review/editor/StructuredEditor.jsx`, `src/state/documentSession/documentReducer.js`, `src/domain/document/elementOperations.js`
+* **Frontend implementation:** `src/components/review/editor/DocumentEditor.jsx`, `src/editor/convert.js`, `src/state/documentSession/documentReducer.js` (`pageContentEdited`), `src/domain/document/elementOperations.js`
 * **Test coverage:** `tests/editor.test.js`, `tests/reviewSession.test.js`, `tests/reviewDomain.test.js`
 * **Backend responsibility:** Persist corrections
 * **AI responsibility:** —
@@ -565,12 +568,13 @@ is finished and its real behaviour is only provable against the real service (se
 
 * **Status:** Blocked by Backend
 * **Verification levels:** frontend behaviour: implemented · proposed contract: verified against the PROPOSED contract through the development contract server (tests and/or a real browser) · real Backend/AI: **not verified** (none exists for the frontend team)
-* **Frontend implementation:** `src/services/httpWorkflowServices.js`, `src/components/review/LockBanner.jsx`, `src/state/documentSession/reviewSession.js`
-* **Test coverage:** `tests/documentLifecycle.test.js`, `tests/contractServer.test.js`, `tests/decision51.test.js`, `scripts/browser-checks/documents.check.mjs`
+* **Frontend implementation:** `src/services/httpWorkflowServices.js`, `src/services/editLockCoordinator.js`, `src/components/review/LockBanner.jsx`, `src/state/documentSession/reviewSession.js`, `src/hooks/useReviewSession.js`
+* **Test coverage:** `tests/documentLifecycle.test.js`, `tests/contractServer.test.js`, `tests/decision51.test.js`, `tests/autoEditLock.test.js`, `tests/httpAdapters.test.js`, `tests/mockStorePersistence.test.js`, `scripts/browser-checks/documents.check.mjs`, `scripts/browser-checks/auto-lock.check.mjs`, `scripts/browser-checks/manual-uat.check.mjs`, `scripts/browser-checks/manual-uat-http.check.mjs`
 * **Backend responsibility:** Lock, lease, enforcement (Q-C1)
 * **AI responsibility:** —
 * **Frontend part complete:** yes
 * **Dependency / gap:** No lease value is built into the frontend (it renews at half the server's lease); real two-account UAT-07 still deferred
+* **Batch 2 final UAT remediation, M2 (automatic lock):** opening an editable document for review acquires this same lock automatically (granted: editing; other holder: read-only with an Arabic notice; error: read-only with an explicit retry; never editable before success; stop on expiry or loss; single-flight and stale-answer protection; per-tab release coordinator; no reliance on unload events). Pessimistic locking, backend enforcement, lease renewal and expiry are unchanged. Manual-UAT fix: the user's presence (pointer, keyboard, scroll, focus) keeps the lease alive and takes a lock that ended by itself again (`noteActivity`, `src/pages/DocumentReviewPage.jsx`); the development mock now also keeps saved documents across a browser refresh (`src/dev/mockStorePersistence.js`). Proposed server behaviour: Q-J7 (extends Q-C1). Simulated by the contract server and the mocks only.
 * **Remediation (final batch, historical findings H-1/M-1/M-2/L-x of the audit):** L-4: a lock taken by a failed re-check is released (only a lock this user was granted); L-5: the sign-in screen is keyboard-usable.
 
 ### 48. Admin sets a maximum number of selected pages, independent of file size, checked on both sides
@@ -589,7 +593,7 @@ is finished and its real behaviour is only provable against the real service (se
 
 * **Status:** Implemented against proposed contracts, awaiting real integration
 * **Verification levels:** frontend behaviour: implemented · proposed contract: verified against the PROPOSED contract through the development contract server (tests and/or a real browser) · real Backend/AI: **not verified** (none exists for the frontend team)
-* **Frontend implementation:** `src/components/review/editor/ElementCard.jsx`, `src/domain/document/serialization.js`, `src/domain/document/schema.js`
+* **Frontend implementation:** `src/components/review/editor/DocumentEditor.jsx`, `src/domain/document/serialization.js`, `src/domain/document/schema.js`
 * **Test coverage:** `tests/ui.test.js`, `tests/documentUi.test.js`, `tests/serialization.test.js`, `tests/contractServer.test.js`
 * **Backend responsibility:** Store `originalExtraction` apart (Q-B4)
 * **AI responsibility:** Provide the original extraction
@@ -619,6 +623,30 @@ is finished and its real behaviour is only provable against the real service (se
 * **Frontend part complete:** yes
 * **Dependency / gap:** Reclassified by the final remediation (it was "Implemented and verified"): the frontend behaviour is verified in a real two-tab browser against the contract server, but it depends on a stable `user.id`, the token model and revocation (Q-A2, Q-A4, Q-A9), the logout scope (Q-A8, Q-I5), lock idempotence and `GET /status` (Q-A9) - all Backend, all proposed
 * **Remediation (final batch, historical findings H-1/M-1/M-2/L-x of the audit):** L-1 (no revocation of another user's session), L-4 (lock released after a failed re-check), L-5 (focus moved into the sign-in screen and kept there); post-closure UAT fix: in Mock mode an expiry no longer wipes SAVED edits (they are still there when the same user signs in again; explicit sign-out and a logout in another tab still wipe; a different user is wiped before anything renders) - `state/auth/sessionData.js`, `tests/sessionData.test.js`, `scripts/browser-checks/decision51-mock.check.mjs`, see `docs/final-frontend-remediation.md` §13.
+
+### 52. Multi-page document capture with the device camera; client-side image correction and PDF; the existing processing rules
+
+* **Status:** Implemented and verified
+* **Verification levels:** frontend behaviour: implemented · automated tests and a real Chrome with a **simulated** camera (`--use-fake-device-for-media-stream`) · physical camera: **laptop webcam accepted by the project owner** (capture, automatic boundary detection on the tested sample, three-page PDF, offline); **physical phones not verified**; not every manual editing operation was confirmed on a physical device · real Backend: not applicable (no new endpoint of its own) · **physical phone (user-confirmed manual checks, Infinix X692, 2026-12-02): camera operation, multi-page capture, PDF creation and upload passed (UAT-04 to UAT-07)**; the stored PDF of one phone upload was verified to hold 2 physical pages with decodable, non-blank images, and a human look at page 2 is part of the final retest (`docs/decision-53-capture-stations.md` §12–§13)
+* **Frontend implementation:** `src/capture/` (camera controller, geometry, perspective correction, detection, enhancement, session, PDF), `src/components/capture/` (the dialog and its views), `src/styles/capture.css`. Since Decision 53 the dialog is offered only by the capture station (`src/station/StationWorkspace.jsx`), not by the desktop upload page. Description, HTTPS requirements and the manual checklist: `docs/decision-52-camera-capture.md`.
+* **Test coverage:** `tests/cameraCapture.test.js`, `tests/cameraCaptureUi.test.js`, `scripts/browser-checks/camera-capture.check.mjs` (simulated camera, through the capture station, production build, strict CSP, Internet blocked); `tests/contractServerRemediation.test.js` (real PDF page validation of what the camera produces)
+* **Backend responsibility:** none of its own: the PDF reaches the Backend through the capture station's submission (Decision 53). Deployment: HTTPS on the LAN with a trusted certificate (camera = secure context only), `Permissions-Policy: camera=(self)` when the header is set.
+* **AI responsibility:** none new. Captured PDFs are image-only (no text layer), like scanned PDFs.
+* **Batch 1 extension (no new decision number):** the dialog also CHECKS each saved page (policy, document validation, quality) when the station supplies `assist`; see the Batch 1 addendum below.
+* **Frontend part complete:** yes (physical phones still to be accepted, `docs/decision-52-camera-capture.md` §9)
+* **Dependency / gap:** boundary detection is best-effort (manual corners are the fallback); on a physical phone, automatic detection quality, every manual editing operation, difficult lighting, handwriting readability and "no gallery write" are not individually confirmed; the limits keep their meaning: the maximum file size (36) applies to the generated PDF, the maximum selected pages (48) only to the pages SELECTED for processing, never to the number of captured pages.
+
+### 53. Institutional mobile capture stations: enrolled institution-owned phones authorized for the institution, any active employee signs in with a restricted capture session, direct submission into the existing FIFO processing
+
+* **Status:** Blocked by Backend
+* **Verification levels:** frontend behaviour: implemented (separate station entry, device enrollment, restricted session, account switching, submission with idempotency key, Admin device management; amended: devices are authorized at the organization level, any active employee may sign in on any approved device, the assignment to an employee is optional metadata) · proposed contract: verified against the PROPOSED contract through the development contract server (11 new operations; device credential and capture refresh as HttpOnly cookies; capture tokens refused by every desktop operation; ownership from the session; one record, FIFO queue) in Node tests and in a real browser · Mock: a labelled development simulation (not security) · real Backend: **not verified** (none exists) — **no part of the authorization is production-enforced today** · **physical phone: 12 of 14 manual checks passed (user-confirmed, not automated; Infinix X692 + Windows laptop, local HTTPS, contract server): enrollment, sign-in, any employee on the same device, ownership isolation both ways, Admin visibility, revocation; UAT-13 partly verified, UAT-14 pending (simulated worker added for the retest)**
+* **Frontend implementation:** `src/station/` (separate application entry, started by `src/main.jsx` for `/capture-station`), `src/state/station/stationStore.js`, `src/state/station/stationDocument.js`, `src/services/captureStationService.js`, `src/services/httpCaptureStationService.js` (its own API client and in-memory token), `src/services/captureDeviceService.js`, `src/services/httpCaptureDeviceService.js`, `src/services/captureErrors.js`, `src/domain/captureDevice/captureDevice.js`, `src/pages/CaptureDevicesPage.jsx` (Admin), `src/dev/mockCaptureRegistry.js`, `src/dev/mockCaptureStationService.js`, `src/dev/mockCaptureDeviceService.js` (development simulation only). Architecture and security model: `docs/decision-53-capture-stations.md`; Backend contract: `docs/capture-station-backend-contract.md`.
+* **Test coverage:** `tests/captureStation.test.js`, `tests/captureStationUi.test.js`, `tests/contractServices.test.js`, `scripts/browser-checks/camera-capture.check.mjs`, `scripts/browser-checks/capture-station.check.mjs`, `tests/contractServerRemediation.test.js`
+* **Backend responsibility:** everything that makes it secure — the enrollment codes (random, single-use, short-lived, hashed, rate-limited), the HttpOnly device credential, the restricted capture session (scope `capture`, bound to the device and the employee who signed in, refused outside `/capture-station/*`), NO device-to-employee matching, secure sign-out and account switching, immediate revocation of device credentials and capture sessions, ownership derived from the authenticated employee (never the device or its assignment), the idempotency key, insertion into the existing FIFO queue, audit events naming both the employee and the device (Q-A10, Q-A11, Q-A12, Q-A13, Q-B13)
+* **AI responsibility:** — (station documents enter the same queue as uploads)
+* **Batch 1 extension (no new decision number):** the capture policy gates camera, capture and submission; three new proposed operations (`getCapturePolicy`, `validateCapturePage`, `assessCapturePageQuality`); see the Batch 1 addendum below.
+* **Frontend part complete:** yes, against the proposed contract
+* **Dependency / gap:** production enforcement does not exist until the Backend implements and agrees the contract; a browser cookie is **not** hardware-backed device identity; the final physical retest under the hardened proxy headers (`docs/decision-53-capture-stations.md` §13) is pending; rate limiting, durable storage, real workers and server-side enforcement are Backend obligations (`docs/capture-station-backend-contract.md` §6); Decision 54 (document reassignment) is out of scope.
 
 ## Manual UAT results (project owner, 2026-11-29)
 
@@ -650,3 +678,34 @@ Decisions they touch: **51** (rows 1, 2, 3, 4, 5), **13** (rows 1, 7: saved edit
 * **Original extraction after an acceptance (40, 49; Q-I2).** First extraction or latest accepted result, and where the replaced one is kept: open, joint Backend/AI.
 * **Logout scope (16, 51; Q-A8, Q-I5).** Every tab shares one refresh cookie; which session a logout revokes is the Backend's.
 * **Sub-path hosting:** the application is served from the origin root; the router has no base path. Not a decision of the 51; recorded in the Backend handover.
+* **Who may use a station (53, amended).** Devices are authorized for the institution: any ACTIVE EMPLOYEE account signs in on any approved device; the optional assignment never restricts it. The Admin account is refused at the station (403 `forbidden`) because the decision is about employees capturing their own documents; this is a proposal (Q-A11), not a decision.
+* **A held station document (53, 51).** A captured, unsent document survives an expired capture session for the same employee (the Decision 51 idea) and is cleared after submission, cancellation, sign-out, a different employee's sign-in, or device revocation. It is never written to storage: a reload loses it (the station warns first).
+
+## Batch 1 addendum — capture assistance (image preprocessing, document validation, quality assessment, offline capture policy)
+
+Approved by the project owner as a development batch that **extends Decisions 52 and 53 without changing them and without a decision number of its own** (none is invented here). Details: `docs/batch-1-capture-assist.md`; the contract for the Backend and AI teammates: `docs/capture-assist-integration-contract.md` (**a frontend proposal that neither teammate has confirmed**: Q-A14, Q-A15, Q-A16, Q-H9).
+
+| Requirement of the batch | Frontend (implemented, verified against SIMULATED server outcomes only) | Backend / AI / infrastructure (not started) |
+|---|---|---|
+| **A. Image preprocessing** (orientation/rotation, crop, brightness, contrast, enhancement, preview, reset, order) | Already provided by Decision 52 and kept: corners/perspective crop, quarter turns, straightening (with a skew estimate), auto-levels, brightness, contrast, live preview, "restore the original", reordering; the original frame is never modified (`src/capture/`, `tests/captureAssist.test.js` §7). No advanced AI preprocessing is faked: it would be a new contract | AI team: decides whether any model-based preprocessing is wanted (new operation) |
+| **B. Document vs non-document** | `src/station/analyzePage.js`, `src/domain/captureAssist/captureAssist.js`, `src/components/capture/PageCheck.jsx`: confirmed document / confirmed non-document (the ONLY rejection) / uncertain (employee decides) / unavailable or failed (retry or recapture, never a rejection); no pixel heuristic classifies anything | AI: the classifier (Q-H9); Backend: `POST /capture-station/pages/validate` (Q-A15) |
+| **C. Quality and readability** | acceptable / low quality (six issues, recapture recommended, keeping allowed) / difficult to read (valid document, never rejected, flagged, continues to the existing manual review and correction workflow, no new lifecycle state) / assessment failed (continue, retry or recapture) | AI: the assessment (Q-H9); Backend: `POST /capture-station/pages/assess-quality`; optional advisory `captureAssessment` (Q-A16) |
+| **D. Offline capture policy** | `src/station/policyMonitor.js`: only a fresh explicit `permitted` allows capture; unknown, unreachable, Internet-available and revoked are blocked; checked before the camera, at capture, before each page check, every 20 s and before submission; a change mid-session releases the camera and blocks without losing pages; no `navigator.onLine`, no external request | **Backend decides** the policy (Q-A14) and enforces it on every capture operation; **network/device infrastructure** makes it true (isolated LAN, managed devices); the frontend cannot enforce it |
+
+**Verification levels.** Automated: `tests/captureAssist.test.js`, `tests/captureAssistUi.test.js` (+ updated `tests/cameraCapture.test.js`, `tests/contractServices.test.js`, `tests/captureStationUi.test.js`); a real Chrome on the production build with SCRIPTED server outcomes: `scripts/browser-checks/capture-assist.check.mjs`, `scripts/browser-checks/camera-capture.check.mjs`. **Not verified:** any real AI classification, any real network policy, a physical phone (deferred by the project owner), the postponed HTTPS/IP connectivity problem. Nothing of this batch is production-ready.
+
+**Approved follow-up decisions (project owner; no decision numbers).** (1) *Validation fallback*: after unavailable / timed-out / invalid validation the employee may explicitly confirm, after a clear Arabic warning, and keep the page; it is flagged `unchecked` and requiring human review, never represented as validated; a confirmed non-document stays blocked; the fallback never bypasses the capture policy, device authorization, authentication or permissions (`src/domain/captureAssist/captureAssist.js` `VALIDATION_UNCHECKED` / `PAGE_CHECK_ACTIONS`, `src/components/capture/PageCheck.jsx`, `CameraCaptureDialog.jsx`; tests in `tests/captureAssist.test.js`, `tests/captureAssistUi.test.js`, `scripts/browser-checks/capture-assist.check.mjs`). (2) *Audit*: `capturePolicyRefused` (category `authentication`) with employee, device, timestamp and reason, never image/text/credential data, respecting the audit switch and retention (`src/domain/audit/audit.js`, `src/dev/mockCaptureStationService.js`, `scripts/contract-server/server.mjs`; Backend: Q-A17). (3) *Scope*: the capture policy applies to institutional mobile capture stations only, never to desktop uploads (tested). (4) *Privacy wording*: approved. Contract and examples: `docs/capture-assist-integration-contract.md` §3.4, §7, §8. Still simulated; the Backend and AI teammates have confirmed nothing.
+
+## Batch 2 addendum — branding, SQL export, guest demonstration mode, unified review editor
+
+Approved by the project owner as one development batch that **extends the approved decisions without changing them and without a decision number of its own** (none is invented here). Everything below is verified only against the development mocks and the Contract Server; **the real Backend and AI do not exist yet**, so nothing here is reported as complete end to end.
+
+| Modification | Frontend (implemented and tested) | Backend / AI / infrastructure (not started) |
+|---|---|---|
+| **1. Branding** (the two approved logos: favicon, PWA icons, sidebar, login, station) | `scripts/generate-brand-assets.ps1` (reproducible), `src/assets/brand/`, `public/icons/`, `public/manifest.webmanifest`, `src/components/layout/BrandLogo.jsx`; `tests/brandAssets.test.js`; the CSP check now needs `manifest-src 'self'` | The deployment's reverse proxy policy must allow the manifest the same way; its certificates and HTTPS are untouched |
+| **2. SQL export** (decisions 8, 46 extended with a fifth format) | `src/domain/document/sqlExport.js`, `exportScope.js`, `ExportDialog`, `mockExportService`; `docs/sql-export.md`; `tests/sqlExport.test.js` | Q-J1: agree or replace the `aidp_export` schema; build the file server-side; run a sample against a real PostgreSQL |
+| **3. Guest demonstration mode** | `src/domain/guest/guest.js`, `src/dev/mockGuestStore.js`, `scripts/contract-server/server.mjs` (allowlist, ownership, expiry, cleanup); `docs/guest-demonstration-mode.md`; `tests/guestMode.test.js` | Q-J2, Q-J3, Q-J5: guest principal, ownership authorization, cleanup of storage/queues, rate limits, audit, backups exclusion |
+| **4. Unified review editor** (decision 4 replaced: Texts/Tables/Fields tabs become one editor, JSON stays; **final UAT remediation M1:** the cards became one continuous Word-like document surface) | `src/components/review/ResultTabs.jsx`, `editor/DocumentEditor.jsx`, `editor/DocumentToolbar.jsx`, `src/editor/schema.js`, `src/editor/convert.js`, `src/editor/commands.js`, `src/editor/plugins.js`, `src/domain/document/format.js`, `src/domain/document/blocks.js`, `src/domain/document/readingOrder.js`, `src/styles/editor.css`, `docs/unified-editor.md`; `tests/documentEditor.test.js`, `tests/unifiedEditor.test.js`; `scripts/browser-checks/document-editor.check.mjs` | Q-J4: the AI reading-order / list / relations contract (nothing real implements it); **Q-J6:** the PROPOSED optional `format` extension must be stored and returned unchanged (server-side PDF/DOCX/XLSX/SQL may honour it); the AI never produces it |
+| **5. Automatic document edit lock** (decision 47 trigger; final UAT remediation M2) | `src/state/documentSession/reviewSession.js`, `src/services/editLockCoordinator.js`, `src/services/httpWorkflowServices.js`, `src/hooks/useReviewSession.js`, `src/components/review/LockBanner.jsx`, `docs/unified-editor.md` §9; `tests/autoEditLock.test.js`; `scripts/browser-checks/auto-lock.check.mjs` | Q-J7 (extends Q-C1): idempotent same-user acquisition, refusal of every write without the lock, lease length and release semantics |
+
+**Not claimed.** No AI inference is claimed anywhere: the mock extraction is labelled as a simulation, the reading order is the model's own (declared or received), lists are presentation only, and no relationship or coordinate is invented. The editor's optional `format` (bold / italic / underline / alignment / size) is a **PROPOSED** extension (Q-J6): the AI never produces it, the Backend has not agreed to store it, and the SQL, PDF, DOCX and XLSX exports use the plain text. The automatic edit lock (row 5) is verified only against the development mocks and the contract server; the real lock enforcement is the Backend's (Q-J7, Q-C1).

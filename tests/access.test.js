@@ -4,6 +4,7 @@
 // interface; these tests describe that simulation and the queue/archive separation.
 // They do not, and cannot, show any server-side enforcement (Task 3).
 
+import { realpathSync } from 'node:fs'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { after, before, describe, test } from 'node:test'
@@ -131,7 +132,8 @@ describe('owners are recorded where documents are created', () => {
 })
 
 // ---------------------------------------------------------------------- rendered pages
-const root = process.cwd()
+// The drive letter must have the case Node itself uses (c:\ vs C:\), or React loads twice (one copy per spelling) and hooks fail.
+const root = realpathSync.native(process.cwd())
 const require = createRequire(`${root}/package.json`)
 const React = require('react')
 const { renderToString } = require('react-dom/server')

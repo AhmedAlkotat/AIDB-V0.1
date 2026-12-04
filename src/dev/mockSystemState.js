@@ -27,7 +27,8 @@ export function createSeedState(now = new Date()) {
   const ago = (days, hours = 0) => new Date(now.getTime() - days * DAY_MS - hours * 3600 * 1000).toISOString()
   return {
     seq: 100,
-    settings: cloneSettings(DEFAULT_SETTINGS),
+    // The DEVELOPMENT simulation starts with guest mode ON so it can be tried; the proposed production default is OFF (domain/guest/guest.js).
+    settings: { ...cloneSettings(DEFAULT_SETTINGS), guest: { ...DEFAULT_SETTINGS.guest, enabled: true } },
     storage: { scenario: 'normal' },
     flags: { failNextBackup: false, failProtectiveBackup: false, insufficientSpace: false },
     backups: [

@@ -86,7 +86,12 @@ What is mock or temporary (and labelled as such in the UI):
   content marked "[تجريبي]"; pages 4, 8, ... fail their first mock attempt so
   the failure/retry flow can be tried.
 - **Storage is this browser tab's memory** (`documentStore`): it is *not*
-  durable, nothing is sent to a server, and everything is lost on reload. The
+  durable and nothing is sent to a server. Since the manual-UAT fix the development
+  simulation also keeps what was saved in the tab's `sessionStorage`
+  (`src/dev/mockStorePersistence.js`), so **a browser refresh (F5) shows the saved text,
+  tables, fields and formatting instead of the original content**; closing the tab or
+  signing out wipes it, and an original file larger than about 1.5 MB is not kept (its
+  results are). The real persistence is the Backend's. The
   autosave states ("تغييرات بانتظار الحفظ" / "جارٍ الحفظ" / "تم حفظ جميع
   التعديلات" / "فشل الحفظ") only reflect what that store acknowledged. Autosave
   stores only the pages that changed (`savePages`), never the whole document, so
@@ -265,3 +270,36 @@ Run the tests from **PowerShell** (`npm test`): Git Bash's lower-case drive lett
 ## Final frontend remediation
 
 The twelve findings of the independent closure audit (H-1, M-1 to M-3, L-1 to L-8) are corrected and recorded in **`docs/final-frontend-remediation.md`**: a real service never describes its operations as simulations, a lost connection is never a failed processing attempt, a page save carries only the user's editable content, and every decision of the traceability matrix states separately what is implemented, what was verified against the proposed contract, and what was verified against a real Backend/AI (nothing yet). Nothing was run against the real Backend or the real AI. A later UAT finding (saved edits lost when a Mock session expired and the same user signed in again) is analysed and fixed in §13 of that report.
+
+## Decision 52 — multi-page document capture with the camera (offered by the capture station since Decision 53)
+
+The institutional capture station (below) has a «التقاط مستند» action; the desktop Upload Document page no longer has a camera action (file upload and drag-and-drop are unchanged). It captures several pages with the device camera, corrects them on the device (best-effort automatic
+edges with manual corners, perspective, rotation, straightening, lighting), lets the user reorder, retake, edit and delete pages, and builds ONE PDF in the browser (`pdf-lib`, bundled, no CDN).
+The PDF becomes the station's document; nothing is sent before «إرسال للمعالجة». The camera needs a secure context: HTTPS with a trusted certificate on the LAN,
+or `localhost`. Details, deployment requirements and the manual acceptance checklist: **`docs/decision-52-camera-capture.md`**. Browser check (production build, Chrome's **simulated**
+camera): `node scripts/browser-checks/camera-capture.check.mjs` after `npm run build` (also part of `npm run check:browser:self-contained`). No physical camera was tested automatically.
+
+## Decision 53 — institutional mobile capture stations
+
+Institution-owned phones open **/capture-station**, a separate, restricted Arabic RTL web application (it does not load the desktop application and has no desktop screen). The Admin registers a device in «الأجهزة المؤسسية» (/admin/devices) and reads out a temporary, single-use enrollment code; the phone enrolls with it; **any active employee** then signs in with their own account (the optional assignment of a phone to an employee never restricts sign-in), captures and corrects pages (the Decision 52 components), previews the PDF (drawn by the bundled PDF.js on a canvas, so the production CSP object-src 'none' is unchanged), chooses the pages to process with the upload page's rules, and submits explicitly. The server derives the owner from the signed-in employee and queues the document in the existing FIFO queue; sign-out switches employee and clears the temporary document. **Authorization is Mock-only today**: the real enforcement is a Backend task (docs/capture-station-backend-contract.md); the development contract server and the simulation in src/dev/ are not security. Architecture, security model, HTTPS/LAN testing on an Android phone and the manual checklist: **docs/decision-53-capture-stations.md**. Browser check: 
+ode scripts/browser-checks/capture-station.check.mjs after 
+pm run build (part of 
+pm run check:browser:self-contained). Decision 54 (reassigning documents) is not implemented. For manual and browser testing, `npm run contract-server:auto` (or `npm run contract-server -- --auto-process`) turns on a **simulated** FIFO worker (Pending → Processing → Ready for Review with fixture sample text, not an AI result); the contract server also reads every uploaded PDF (real page count, malformed files refused) and sets `Secure` cookies behind a trusted HTTPS proxy. Manual UAT record and the final phone retest: `docs/decision-53-capture-stations.md` §12–§13.
+
+## Batch 1 — capture assistance (page checks and the offline capture policy)
+
+Extends the capture station without changing Decisions 52 and 53. After a page is corrected (the existing preprocessing: corners, rotation, straightening, brightness, contrast, auto-levels, preview, restore the original, page order) it is **checked**: the capture policy must allow capture, the local AI service must not find the image to be a non-document, and its quality and readability are assessed. A confirmed non-document is rejected; an uncertain result or a failure is **never** a rejection (the employee decides, retries or recaptures); a valid document that is hard to read continues to the existing manual review and correction workflow (no new state). Capture, page checks and submission need a fresh, explicit `permitted` policy from the server; the browser cannot tell LAN from Internet, so this is **not** enforced by the frontend. Everything server-side is **simulated** by scripted outcomes (`/__contract/capture-assist`, or `aidp.dev.mockCaptureAssist` in the development mock; every answer says `evaluatedBy: simulation`). Contract for the teammates: `docs/capture-assist-integration-contract.md`; summary and limits: `docs/batch-1-capture-assist.md`; browser check: `node scripts/browser-checks/capture-assist.check.mjs` after `npm run build`.
+
+**Approved follow-up (no decision numbers).** If page validation is unavailable the employee may keep the page *unchecked* after an explicit Arabic warning (flagged for human review, never shown as validated; a confirmed non-document stays blocked; the capture policy is never bypassed). Capture-policy refusals are audited (`capturePolicyRefused`: employee, device, time, reason; no image or document data). The policy applies to institutional mobile capture stations only, not to desktop uploads. Details: `docs/batch-1-capture-assist.md` §7.
+
+## Batch 2 — branding, SQL export, guest demonstration mode, unified review editor
+
+All four are **development-verified only** (mocks and the Contract Server); the real Backend and AI do not exist yet.
+
+- **Branding.** The two approved logos replace the application's identity: favicon, PWA icons and manifest (`public/`), the collapsed sidebar and the capture station use the square icon, the login and the expanded sidebar the horizontal logo (`src/components/layout/BrandLogo.jsx`). `scripts/generate-brand-assets.ps1` regenerates the bundled assets from the source folder; no external asset is loaded at run time. The strict CSP check needs `manifest-src 'self'`.
+- **SQL export** (PROPOSED schema `aidp_export`): a fifth format for approved documents; see [docs/sql-export.md](docs/sql-export.md).
+- **Guest demonstration mode** (PROPOSED): «تجربة النظام كضيف», isolated and temporary, off by default in production, configured by the Admin; see [docs/guest-demonstration-mode.md](docs/guest-demonstration-mode.md).
+- **Unified review editor:** the Texts / Tables / Fields tabs are replaced by one editor («المحرر الموحد») plus the JSON tab; see [docs/unified-editor.md](docs/unified-editor.md). *Final UAT remediation (M1):* the editor is one continuous, Word-like document surface (ProseMirror, bundled locally, Arabic RTL, one sticky toolbar: bold / italic / underline, heading levels, font size, alignment, paragraph / table / field insertion, table rows and columns, undo / redo, clipboard). The canonical structured data stays the source of truth; formatting is an optional, PROPOSED `format` extension (Q-J6). Tests: `tests/documentEditor.test.js`, `scripts/browser-checks/document-editor.check.mjs`.
+- **Automatic edit lock (M2):** opening an editable document for review acquires the existing document lock automatically (read-only with a notice or an explicit retry when it cannot); race-safe, stops editing on expiry or loss, never releases another user's lock. Tests: `tests/autoEditLock.test.js`, `scripts/browser-checks/auto-lock.check.mjs`.
+
+Open questions for the Backend and AI teams: Q-J1–Q-J7 in [docs/api/questions.md](docs/api/questions.md).

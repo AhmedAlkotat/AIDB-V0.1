@@ -106,6 +106,7 @@ export function ExportDialog({ item, onClose, service = exportService }) {
             <Alert tone="success" title={t('export.doneTitle')}>
               {Number.isInteger(done.pageCount) ? t('export.doneReal', { name: done.fileName, pages: formatNumber(done.pageCount) }) : t('export.doneRealNoCount', { name: done.fileName })}
               {state.format === EXPORT_FORMAT.json && done.simulated && <span> {t('export.jsonNote')}</span>}
+              {state.format === EXPORT_FORMAT.sql && <span> {t('export.sqlNote')}</span>}
             </Alert>
           )}
           {done && !done.original && !done.blob && (

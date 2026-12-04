@@ -7,7 +7,13 @@
 // here in one place so it is easy to change once the requirements and the backend agree. The
 // backend must validate on its own; nothing here is enforced by a server.
 
-export const SETTINGS_SECTIONS = Object.freeze(['uploads', 'recycleBin', 'audit', 'backups', 'storage'])
+import { GUEST_DEFAULTS, GUEST_LIMITS } from '../guest/guest.js'
+
+export const SETTINGS_SECTIONS = Object.freeze(['uploads', 'recycleBin', 'audit', 'backups', 'storage', 'guest'])
+
+// The sections a server answer MUST contain. `guest` (Batch 2) is optional so a backend that does not know it yet keeps working:
+// a missing `guest` section means guest mode is OFF (the safe default).
+export const REQUIRED_SETTINGS_SECTIONS = Object.freeze(['uploads', 'recycleBin', 'audit', 'backups', 'storage'])
 
 // The eight audit-log categories of decision 31.
 export const AUDIT_CATEGORIES = Object.freeze([
@@ -44,6 +50,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
     externalPath: '',
   }),
   storage: Object.freeze({ warningPercent: 80, criticalPercent: 90 }),
+  // Batch 2: guest demonstration mode (PROPOSED defaults, domain/guest/guest.js). Off unless the Admin switches it on.
+  guest: Object.freeze({ enabled: GUEST_DEFAULTS.enabled, sessionMinutes: GUEST_DEFAULTS.sessionMinutes, maxDocuments: GUEST_DEFAULTS.maxDocuments }),
 })
 
 // PROVISIONAL allowed ranges.
@@ -120,6 +128,10 @@ export function validateSettingsSection(section, values) {
     const local = String(values.localPath ?? '').trim()
     const external = String(values.externalPath ?? '').trim()
     if (!errors.externalPath && local !== '' && local === external) errors.externalPath = VALIDATION.mustDiffer
+  } else if (section === 'guest') {
+    if (typeof values.enabled !== 'boolean') errors.enabled = VALIDATION.required
+    check('sessionMinutes', integerIn(values.sessionMinutes, GUEST_LIMITS.sessionMinutes))
+    check('maxDocuments', integerIn(values.maxDocuments, GUEST_LIMITS.maxDocuments))
   } else if (section === 'storage') {
     check('warningPercent', integerIn(values.warningPercent, SETTINGS_LIMITS.percent))
     check('criticalPercent', integerIn(values.criticalPercent, SETTINGS_LIMITS.percent))
@@ -132,7 +144,7 @@ export function validateSettingsSection(section, values) {
 
 // Converts form values (numbers possibly as text) to the stored types for `section`.
 export function coerceSection(section, values) {
-  const numeric = { uploads: ['maxFileSizeMb', 'maxSelectedPages'], recycleBin: ['retentionDays'], audit: ['retentionDays'], backups: ['weekday', 'retentionCount', 'retentionDays'], storage: ['warningPercent', 'criticalPercent'] }
+  const numeric = { uploads: ['maxFileSizeMb', 'maxSelectedPages'], recycleBin: ['retentionDays'], audit: ['retentionDays'], backups: ['weekday', 'retentionCount', 'retentionDays'], storage: ['warningPercent', 'criticalPercent'], guest: ['sessionMinutes', 'maxDocuments'] }
   const result = { ...values }
   for (const field of numeric[section] ?? []) result[field] = Number(result[field])
   if (section === 'backups') {

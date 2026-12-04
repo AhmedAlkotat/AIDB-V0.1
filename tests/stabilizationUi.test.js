@@ -3,6 +3,7 @@
 // loader and rendered to HTML. What needs a browser (focus moving, the real
 // clipboard, typing) is covered by scripts/browser-checks/*.check.mjs.
 
+import { realpathSync } from 'node:fs'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { after, before, describe, test } from 'node:test'
@@ -12,7 +13,8 @@ import { getErrorMessageKey } from '../src/components/review/errorMessages.js'
 import { makeEditor, paragraph } from './helpers.js'
 import { ACTION } from '../src/state/documentSession/documentReducer.js'
 
-const root = process.cwd()
+// The drive letter must have the case Node itself uses (c:\ vs C:\), or React loads twice (one copy per spelling) and hooks fail.
+const root = realpathSync.native(process.cwd())
 const require = createRequire(`${root}/package.json`)
 const React = require('react')
 const { renderToString } = require('react-dom/server')
@@ -40,37 +42,6 @@ async function render(file, exportName, props) {
 const decode = (html) => html.replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, '&')
 const noop = () => {}
 
-describe('L3: insert points are named by position and expose their state', () => {
-  const insert = (props) => render('/src/components/review/editor/InsertPoint.jsx', 'InsertPoint', { onAdd: noop, ...props })
-
-  test('every trigger says where the element would go (the page has many identical buttons)', async () => {
-    const first = decode(await insert({ index: 0, count: 3 }))
-    const middle = decode(await insert({ index: 2, count: 3 }))
-    const end = decode(await insert({ index: 3, count: 3 }))
-    assert.match(first, /aria-label="إضافة عنصر هنا، قبل العنصر 1 من 3"/)
-    assert.match(middle, /aria-label="إضافة عنصر هنا، قبل العنصر 3 من 3"/)
-    assert.match(end, /aria-label="إضافة عنصر هنا، في نهاية الصفحة بعد العنصر 3"/)
-    assert.notEqual(first.match(/aria-label="[^"]*"/)[0], middle.match(/aria-label="[^"]*"/)[0])
-  })
-
-  test('the visible text is part of the accessible name', async () => {
-    const html = decode(await insert({ index: 1, count: 2 }))
-    assert.match(html, /aria-label="إضافة عنصر هنا[^"]*"[^>]*>.*إضافة عنصر هنا/s)
-  })
-
-  test('an empty page offers "add the first element"', async () => {
-    const html = decode(await insert({ index: 0, count: 0, isProminent: true }))
-    assert.match(html, /aria-label="إضافة أول عنصر"/)
-    assert.match(html, /insert-point is-prominent/)
-  })
-
-  test('the trigger is a real button with aria-expanded="false" while closed, and no menu is rendered', async () => {
-    const html = await insert({ index: 0, count: 1 })
-    assert.match(html, /<button[^>]*type="button"[^>]*aria-expanded="false"/)
-    assert.doesNotMatch(html, /aria-controls/)
-    assert.doesNotMatch(html, /insert-point__menu/)
-  })
-})
 
 describe('L6: JSON preview stays read-only and shows no copy feedback until something happened', () => {
   test('closed by default, no error and no "copied" message, never an editable control', async () => {

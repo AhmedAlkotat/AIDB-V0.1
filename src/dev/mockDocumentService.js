@@ -10,6 +10,8 @@
 // a screen shows the documents at once (an HTTP adapter cannot; its screens start in the loading state).
 
 import { DEMO_REVIEW_IDS, seedDemoReviewDocuments } from '../data/mock/reviewDemo.mock.js'
+import { USER_ROLES } from '../constants/roles.js'
+import { canView } from '../domain/document/permissions.js'
 import { selectArchive, selectCorrectionQueue, selectVisibleDocuments } from '../domain/document/access.js'
 import { filterDocuments } from '../domain/document/archiveFilter.js'
 import { createChangeFeedFromStore } from './storeChangeFeed.js'
@@ -27,18 +29,32 @@ export function createMockDocumentService({ context = getMockContext(), store = 
     if (id === undefined || isDemoId(id)) seed(store)
   }
 
+  // Batch 2: while the session is a GUEST session the simulated server answers ONLY the documents of that guest (ownership), for every read
+  // and every session store, whatever the screens do: an employee's, the Admin's or another guest's document is simply not found. A guest
+  // whose session has just ended sees nothing at all. (Employees and the Admin keep the unchanged simulation: their scoping stays in the
+  // screens, as before.)
+  const guestScope = () => {
+    if (!context.hasGuestMarker()) return null
+    const actor = context.currentActor()
+    return actor?.role === USER_ROLES.guest ? actor : { none: true }
+  }
+  const mayRead = (id, scope = guestScope()) => scope === null || (!scope.none && store.list().some((item) => item.id === id && canView(scope, item)))
+
   const summaries = () => {
     ensureSeeded()
-    return store.list()
+    const scope = guestScope()
+    const all = store.list()
+    if (scope === null) return all
+    return scope.none ? [] : all.filter((item) => canView(scope, item))
   }
   const summaryOf = (id) => {
     ensureSeeded(id)
-    return store.list().find((item) => item.id === id) ?? null
+    return mayRead(id) ? (store.list().find((item) => item.id === id) ?? null) : null
   }
-  const metaOf = (id) => store.getMeta(id)
+  const metaOf = (id) => (mayRead(id) ? store.getMeta(id) : null)
   const documentOf = (id) => {
     ensureSeeded(id)
-    return store.get(id)
+    return mayRead(id) ? store.get(id) : null
   }
 
   // One page of the archive/queue query, as the server answers it. Sorting: uploadedAt_desc (default), uploadedAt_asc, name_asc.
@@ -73,7 +89,7 @@ export function createMockDocumentService({ context = getMockContext(), store = 
 
     getSummary: async (id) => summaryOf(id),
     getMeta: async (id) => metaOf(id),
-    getVersion: async (id, number) => store.getVersion(id, number),
+    getVersion: async (id, number) => (mayRead(id) ? store.getVersion(id, number) : null),
     getDocument: async (id) => documentOf(id),
     getOriginalFile: async (id) => {
       const record = documentOf(id)
@@ -81,8 +97,11 @@ export function createMockDocumentService({ context = getMockContext(), store = 
       return record.file
     },
 
-    // The review session writes drafts (and its bookkeeping) straight into the simulated server's store.
-    getSessionStore: () => store,
+    // The review session writes drafts (and its bookkeeping) straight into the simulated server's store (a guest: only their own documents).
+    getSessionStore: (id) => {
+      if (id !== undefined && !mayRead(id)) throw Object.assign(new Error('No such document.'), { code: 'notFound' })
+      return store
+    },
 
     subscribe: (listener) => feed.subscribe(listener),
     reset: () => store.reset(),

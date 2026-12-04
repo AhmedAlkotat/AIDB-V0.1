@@ -8,6 +8,8 @@
 // "too small" for the next upload. The storage scenario "full" (Admin > Storage) blocks uploads
 // and pauses the queue, as decision 35 requires; setting it back lets the work resume.
 
+import { USER_ROLES } from '../constants/roles.js'
+import { hasReachedGuestLimit } from '../domain/guest/guest.js'
 import { ATTEMPT_TRIGGER } from '../domain/document/attempts.js'
 import { canView } from '../domain/document/permissions.js'
 import { DOCUMENT_STATE } from '../domain/document/lifecycle.js'
@@ -60,6 +62,45 @@ export function createMockDocumentWorkflowService({ context = getMockContext(), 
 
   const summaryOf = (documentId) => store.list().find((item) => item.id === documentId)
 
+  // Batch 2: while the session is a guest session, page processing may only be asked for the guest's OWN documents (another document, or a
+  // session that has ended, is 'not found'): isolation is enforced here, at the service boundary, not by the interface.
+  const assertGuestMayProcess = (documentId) => {
+    if (!ctx.hasGuestMarker()) return
+    const actor = ctx.currentActor()
+    const item = summaryOf(documentId)
+    if (!actor || !item || !canView(actor, item)) throw workflowError(SYSTEM_ERROR.notFound)
+  }
+
+  // The simulated SERVER's registration of a document for an already authenticated caller: the same checks, ONE stored record
+  // owned by `actor`, and the same central FIFO queue. Used by `registerDocument` (desktop upload) and by the simulated capture
+  // station (Decision 53), so both entry points share one path and the owner is always the authenticated caller.
+  // `auditSubject` (optional) names the upload in the audit log; the capture station adds the institutional device to it.
+  function registerFor(actor, request, { auditSubject = request.fileName } = {}) {
+    // Batch 2: a guest session holds only as many documents as the Admin allows (the server checks, whatever the interface did).
+    if (actor.role === USER_ROLES.guest && hasReachedGuestLimit(store.list().filter((item) => item.ownerId === actor.id).length, ctx.guestSettings().maxDocuments)) throw workflowError(WORKFLOW_ERROR.guestLimitReached)
+    // The server checks everything again (decisions 35, 36, 41, 48), whatever the interface did.
+    const limits = normalizeSettings(readSystem().settings).uploads
+    if (checkFileSize(request.fileSize, limits)?.code === LIMIT_ERROR.fileTooLarge) throw workflowError(WORKFLOW_ERROR.fileTooLarge)
+    if (checkSelectedPageCount(request.pageSelection.pages.length, limits)?.code === LIMIT_ERROR.tooManyPages) throw workflowError(WORKFLOW_ERROR.tooManyPages)
+    const refusal = storageAnswer(request.fileSize)
+    if (refusal) {
+      ctx.recordAudit({ category: 'uploads', action: 'documentUploaded', actor, subject: auditSubject, outcome: 'failure' })
+      throw workflowError(refusal)
+    }
+
+    // Stored first, queued after the storage succeeded (decision 41).
+    const recognised = classifyByName(request.fileName)
+    const documentId = createReviewDocumentFromRequest(store, request, {
+      ownerId: actor.id,
+      workflow: { phase: 'pending' },
+      documentType: recognised.documentType,
+      template: recognised.template,
+    })
+    ctx.recordAudit({ category: 'uploads', action: 'documentUploaded', actor, subject: auditSubject, outcome: 'success' })
+    const { position } = queueEngine.submitDocument({ documentId, trigger: ATTEMPT_TRIGGER.upload })
+    return { documentId, queuePosition: position }
+  }
+
   // The caller's own jobs (every job for the Admin), with the FIFO position computed over the WHOLE queue.
   function visibleQueue(actor) {
     const snapshot = queueEngine.snapshot()
@@ -85,10 +126,16 @@ export function createMockDocumentWorkflowService({ context = getMockContext(), 
     pageProcessing: {
       isMock: true,
       survivesSessionClose: true,
-      extractPage: ({ documentId, pageNumber, attempt }) => queueEngine.submitPage({ documentId, pageNumber, attempt }),
+      extractPage: ({ documentId, pageNumber, attempt }) => {
+        assertGuestMayProcess(documentId)
+        return queueEngine.submitPage({ documentId, pageNumber, attempt })
+      },
       detach: (target) => queueEngine.detachPage(target),
       getActivePages: (documentId) => queueEngine.getActivePages(documentId),
-      adopt: (target) => queueEngine.adoptPage(target),
+      adopt: (target) => {
+        assertGuestMayProcess(target.documentId)
+        return queueEngine.adoptPage(target)
+      },
     },
 
     getUploadAvailability: () =>
@@ -97,30 +144,11 @@ export function createMockDocumentWorkflowService({ context = getMockContext(), 
         return { available: reason === null, reason }
       }),
 
-    registerDocument: (request) =>
-      ctx.run(ctx.requireUser, (actor) => {
-        // The server checks everything again (decisions 35, 36, 41, 48), whatever the interface did.
-        const limits = normalizeSettings(readSystem().settings).uploads
-        if (checkFileSize(request.fileSize, limits)?.code === LIMIT_ERROR.fileTooLarge) throw workflowError(WORKFLOW_ERROR.fileTooLarge)
-        if (checkSelectedPageCount(request.pageSelection.pages.length, limits)?.code === LIMIT_ERROR.tooManyPages) throw workflowError(WORKFLOW_ERROR.tooManyPages)
-        const refusal = storageAnswer(request.fileSize)
-        if (refusal) {
-          ctx.recordAudit({ category: 'uploads', action: 'documentUploaded', actor, subject: request.fileName, outcome: 'failure' })
-          throw workflowError(refusal)
-        }
+    registerDocument: (request) => ctx.run(ctx.requireUser, (actor) => registerFor(actor, request)),
 
-        // Stored first, queued after the storage succeeded (decision 41).
-        const recognised = classifyByName(request.fileName)
-        const documentId = createReviewDocumentFromRequest(store, request, {
-          ownerId: actor.id,
-          workflow: { phase: 'pending' },
-          documentType: recognised.documentType,
-          template: recognised.template,
-        })
-        ctx.recordAudit({ category: 'uploads', action: 'documentUploaded', actor, subject: request.fileName, outcome: 'success' })
-        const { position } = queueEngine.submitDocument({ documentId, trigger: ATTEMPT_TRIGGER.upload })
-        return { documentId, queuePosition: position }
-      }),
+    // The simulated server's own operations, NOT a client method (no HTTP adapter has them): the capture station simulation
+    // (mockCaptureStationService.js) registers through here after checking ITS restricted session and device.
+    serverSide: Object.freeze({ registerFor, storageAnswer }),
 
     // A retry needs no new upload (decision 11): the stored original is processed again.
     retryDocument: (documentId) =>

@@ -23,7 +23,7 @@
 
 import { changeElementType } from '../../domain/document/conversion.js'
 import { findIdConflict, replacePage, requirePage } from '../../domain/document/document.js'
-import { normalizeOrder } from '../../domain/document/elements.js'
+import { collectElementIds, normalizeOrder } from '../../domain/document/elements.js'
 import {
   addTableColumn,
   addTableRow,
@@ -40,7 +40,7 @@ import { generateId as defaultGenerateId } from '../../domain/document/ids.js'
 import { confirmedReview, getReviewConfirmationBlocker, invalidateReview } from '../../domain/document/review.js'
 import { MAX_UNDO_OPERATIONS, PROCESSING_STATUS, PROCESSING_STATUS_LIST } from '../../domain/document/schema.js'
 import { deepClone, deepEqual, deepFreeze, isPlainObject } from '../../domain/document/utils.js'
-import { validateDocument } from '../../domain/document/validation.js'
+import { validateDocument, validateElement } from '../../domain/document/validation.js'
 
 export const ACTION = Object.freeze({
   // Navigation (no content change)
@@ -56,6 +56,8 @@ export const ACTION = Object.freeze({
   tableRowRemoved: 'tableRowRemoved',
   tableColumnAdded: 'tableColumnAdded',
   tableColumnRemoved: 'tableColumnRemoved',
+  // M1 (the document editor): the page's content as the document editor produced it (see replacePageContent). One undoable edit.
+  pageContentEdited: 'pageContentEdited',
   // History
   undone: 'undone',
   redone: 'redone',
@@ -107,6 +109,41 @@ function editContent(state, pageNumber, produce) {
     },
     lastError: null,
   }
+}
+
+// M1: the unified document editor edits a whole page at once (typing, formatting, tables, paragraphs) and hands the result over as the page's
+// complete element list. The reducer does not trust it: every element must be valid, ids must be unique, and what an editor must never
+// touch is checked against the content it replaces — an element that is still there keeps its `source` and `location` (the optional
+// coordinates are never invented or moved), its `metadata` (unless its type changed, which is the one thing that rewrites it) and the
+// `raw` data of unclassified content. Returns the SAME array when nothing changed (no history entry, no review invalidation).
+function replacePageContent(current, proposed) {
+  if (!Array.isArray(proposed) || !proposed.every(isPlainObject)) {
+    fail(ERROR_CODE.invalidElement, 'The page content must be an array of canonical elements.')
+  }
+  const next = normalizeOrder(proposed)
+  const seen = new Set()
+  next.forEach((element, index) => {
+    const result = validateElement(element, { index })
+    if (!result.valid) fail(ERROR_CODE.invalidElement, 'The element is not valid.', { errors: result.errors })
+    for (const id of collectElementIds(element)) {
+      if (seen.has(id)) fail(ERROR_CODE.duplicateId, `ID "${id}" is used twice on this page.`, { id })
+      seen.add(id)
+    }
+  })
+  const before = new Map(current.map((element) => [element.id, element]))
+  for (const element of next) {
+    const old = before.get(element.id)
+    if (!old) continue
+    const sameType = old.type === element.type
+    const untouched =
+      deepEqual(old.source, element.source) &&
+      deepEqual(old.location, element.location) &&
+      (!sameType || deepEqual(old.metadata, element.metadata)) &&
+      (!sameType || old.type !== 'unclassified' || deepEqual(old.content.raw, element.content.raw))
+    if (!untouched) fail(ERROR_CODE.invalidElement, 'An edit may not change the source, coordinates, metadata or raw data of an element.', { id: element.id })
+  }
+  if (next.length === current.length && next.every((element, index) => element === current[index])) return current
+  return deepEqual(next, current) ? current : next
 }
 
 // Moves one history entry between the undo and redo stacks and restores that
@@ -244,6 +281,9 @@ export function createEditorReducer({ generateId = defaultGenerateId } = {}) {
         )
       case ACTION.tableColumnRemoved:
         return editContent(state, pageNumber, (elements) => removeTableColumn(elements, action.elementId, { index: action.index }))
+
+      case ACTION.pageContentEdited:
+        return editContent(state, pageNumber, (elements) => replacePageContent(elements, action.elements))
 
       case ACTION.undone:
         return stepHistory(state, pageNumber, 'undo')

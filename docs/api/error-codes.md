@@ -41,6 +41,8 @@ The frontend's mapping (`src/services/apiErrors.js`) when the body is missing or
 | `invalidCredentials` | 401 | Wrong identifier or password (**login only**; must not end an existing session) | — | `AUTH_ERROR.invalidCredentials` |
 | `accountDisabled` | 403 | The account is deactivated | — | `AUTH_ERROR.accountDisabled` |
 | `missingFields` | 400 | Identifier or password empty | `fields` | `AUTH_ERROR.missingFields` |
+| `guestDisabled` | 403 | Batch 2 (PROPOSED): guest demonstration mode is switched off (`POST /auth/guest`) | — | `AUTH_ERROR.guestDisabled` |
+| `guestLimitReached` | 409 | Batch 2 (PROPOSED): the guest session already holds the Admin's maximum number of documents | — | `WORKFLOW_ERROR.guestLimitReached` |
 | `forbidden` | 403 | The caller's role/ownership does not allow it | — | `SYSTEM_ERROR.forbidden` |
 | `notFound` | 404 | Unknown, deleted, or **not visible to the caller** (existence is not revealed) | — | `SYSTEM_ERROR.notFound` |
 | `invalidInput` | 400 | Malformed request or a validation rule failed | `fields` | `SYSTEM_ERROR.invalidInput` |
@@ -57,6 +59,13 @@ The frontend's mapping (`src/services/apiErrors.js`) when the body is missing or
 | `lockLost` | 409 | The caller's own lock expired or was taken over | — | `WORKFLOW_ERROR.lockLost` |
 | `noSuchVersion` | 404 | The approved version does not exist | — | `WORKFLOW_ERROR.noSuchVersion` |
 | `revisionConflict` | 409 | `baseRevision` is not the current revision (stale save / stale approval / lost-update protection) | `currentRevision` | `WORKFLOW_ERROR.revisionConflict` (the document changed; unsaved edits are kept, never overwritten) |
+| `deviceNotEnrolled` | 401 | Decision 53 (PROPOSED): no valid institutional device credential (cookie) on a capture-station operation | — | `CAPTURE_ERROR.deviceNotEnrolled` (the station shows the enrollment step) |
+| `deviceRevoked` | 403 | Decision 53 (PROPOSED): the device was revoked or replaced; nothing is accepted from it | — | `CAPTURE_ERROR.deviceRevoked` (the station ends the session and clears the document it held) |
+| `enrollmentCodeInvalid` | 400 | Decision 53 (PROPOSED): the enrollment code is unknown, already used, expired or withdrawn (one code for all, nothing is revealed) | — | `CAPTURE_ERROR.enrollmentCodeInvalid` |
+| `idempotencyConflict` | 409 | Decision 53 (PROPOSED): the submission's `Idempotency-Key` was already used for a different file or page selection | — | `CAPTURE_ERROR.idempotencyConflict` |
+| `capturePolicyDenied` | 403 | Batch 1 (PROPOSED): capture and submission are prohibited because Internet access is available on the device's network | — | `CAPTURE_ERROR.capturePolicyDenied` (the station blocks capture and submission and keeps every captured page and the document on the phone) |
+| `capturePolicyUnknown` | 503 | Batch 1 (PROPOSED): the server could not determine the capture policy. **Not an authorization** | — | `CAPTURE_ERROR.capturePolicyUnknown` (blocked exactly like a prohibition; retry) |
+| `assistUnavailable` | 503 | Batch 1 (PROPOSED): the local page-validation / quality service cannot answer now | — | `CAPTURE_ERROR.assistUnavailable` (retry or recapture; **never** treated as "not a document") |
 | `unknown` | 500/502/503 | Anything else | — | `SYSTEM_ERROR.unknown` |
 
 Client-side only codes (never sent by the server, produced by `apiClient` or the adapters): `network` (no response), `timeout`,
