@@ -1,0 +1,8 @@
+PDF.js runtime assets, copied UNCHANGED from the npm package pdfjs-dist@6.5.438 by scripts/sync-pdfjs-assets.mjs.
+Do not edit by hand: run `npm run assets:pdfjs` after upgrading pdfjs-dist.
+
+  cmaps/            predefined CMaps (Apache-2.0, see cmaps/LICENSE)
+  standard_fonts/   Foxit and Liberation substitutes for the standard PDF fonts (see LICENSE_FOXIT and LICENSE_LIBERATION)
+  wasm/             JBIG2 and OpenJPEG decoders, JavaScript fallbacks only (see the LICENSE_* files)
+
+PDF.js itself is Apache-2.0; its license text is served at /licenses/pdfjs-Apache-2.0.txt.
